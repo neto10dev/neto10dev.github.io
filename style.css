@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  --fundo: light-dark(#f4f6f5, #121816);
+  --texto: light-dark(#17211d, #e6ece9);
+  --destaque: light-dark(#0b6b4f, #6fd3ae);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  align-items: center;
+  padding: clamp(1.5rem, 8vw, 7rem);
+  background: var(--fundo);
+  color: var(--texto);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+h1 {
+  margin: 0 0 1.5rem;
+  font-size: clamp(2.5rem, 11vw, 7rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  font-size: 1.25rem;
+}
+
+a {
+  color: var(--destaque);
+  text-underline-offset: 0.25em;
+}
+
+a:hover { text-decoration-thickness: 2px; }
+
+a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
