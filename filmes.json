@@ -6,7 +6,8 @@
     "fase": 1,
     "nota": 4,
     "assistido": false,
-    "motivo": "Origem do MCU e do Tony Stark"
+    "motivo": "Origem do MCU e do Tony Stark",
+    "notaDela": null
   },
   {
     "numero": 2,
@@ -15,7 +16,8 @@
     "fase": 1,
     "nota": 2,
     "assistido": false,
-    "motivo": "Introduz Ross e Abominável, que voltam depois"
+    "motivo": "Introduz Ross e Abominável, que voltam depois",
+    "notaDela": null
   },
   {
     "numero": 3,
@@ -24,7 +26,8 @@
     "fase": 1,
     "nota": 1,
     "assistido": false,
-    "motivo": "Praticamente isolado"
+    "motivo": "Praticamente isolado",
+    "notaDela": null
   },
   {
     "numero": 4,
@@ -33,7 +36,8 @@
     "fase": 1,
     "nota": 3,
     "assistido": false,
-    "motivo": "Origem de Thor, Loki e Asgard"
+    "motivo": "Origem de Thor, Loki e Asgard",
+    "notaDela": null
   },
   {
     "numero": 5,
@@ -42,7 +46,8 @@
     "fase": 1,
     "nota": 3,
     "assistido": true,
-    "motivo": "Origem do Steve Rogers"
+    "motivo": "Origem do Steve Rogers",
+    "notaDela": null
   },
   {
     "numero": 6,
@@ -51,7 +56,8 @@
     "fase": 1,
     "nota": 5,
     "assistido": false,
-    "motivo": "Nasce a equipe e começa o conflito com Thanos"
+    "motivo": "Nasce a equipe e começa o conflito com Thanos",
+    "notaDela": null
   },
   {
     "numero": 7,
@@ -60,7 +66,8 @@
     "fase": 2,
     "nota": 1,
     "assistido": false,
-    "motivo": "Pouco impacto no que vem depois"
+    "motivo": "Pouco impacto no que vem depois",
+    "notaDela": null
   },
   {
     "numero": 8,
@@ -69,7 +76,8 @@
     "fase": 2,
     "nota": 2,
     "assistido": false,
-    "motivo": "Pedra do Infinito (Éter)"
+    "motivo": "Pedra do Infinito (Éter)",
+    "notaDela": null
   },
   {
     "numero": 9,
@@ -78,7 +86,8 @@
     "fase": 2,
     "nota": 3,
     "assistido": false,
-    "motivo": "Queda da S.H.I.E.L.D., Bucky e Hydra"
+    "motivo": "Queda da S.H.I.E.L.D., Bucky e Hydra",
+    "notaDela": null
   },
   {
     "numero": 10,
@@ -87,7 +96,8 @@
     "fase": 2,
     "nota": 3,
     "assistido": false,
-    "motivo": "Cósmico, Thanos e Pedras do Infinito"
+    "motivo": "Cósmico, Thanos e Pedras do Infinito",
+    "notaDela": null
   },
   {
     "numero": 11,
@@ -96,7 +106,8 @@
     "fase": 2,
     "nota": 3,
     "assistido": false,
-    "motivo": "Visão, Wanda e a Pedra da Mente"
+    "motivo": "Visão, Wanda e a Pedra da Mente",
+    "notaDela": null
   },
   {
     "numero": 12,
@@ -105,7 +116,8 @@
     "fase": 2,
     "nota": 3,
     "assistido": false,
-    "motivo": "Reino Quântico, base para Kang e Ultimato"
+    "motivo": "Reino Quântico, base para Kang e Ultimato",
+    "notaDela": null
   },
   {
     "numero": 13,
@@ -114,7 +126,8 @@
     "fase": 3,
     "nota": 3,
     "assistido": false,
-    "motivo": "Racha dos Vingadores; estreia de Pantera e Aranha"
+    "motivo": "Racha dos Vingadores; estreia de Pantera e Aranha",
+    "notaDela": null
   },
   {
     "numero": 14,
@@ -123,7 +136,8 @@
     "fase": 3,
     "nota": 4,
     "assistido": false,
-    "motivo": "Magia, multiverso e a Joia do Tempo"
+    "motivo": "Magia, multiverso e a Joia do Tempo",
+    "notaDela": null
   },
   {
     "numero": 15,
@@ -132,7 +146,8 @@
     "fase": 3,
     "nota": 2,
     "assistido": false,
-    "motivo": "Foco em personagens, mais isolado"
+    "motivo": "Foco em personagens, mais isolado",
+    "notaDela": null
   },
   {
     "numero": 16,
@@ -141,7 +156,8 @@
     "fase": 3,
     "nota": 3,
     "assistido": false,
-    "motivo": "Peter dentro do MCU"
+    "motivo": "Peter dentro do MCU",
+    "notaDela": null
   },
   {
     "numero": 17,
@@ -150,7 +166,8 @@
     "fase": 3,
     "nota": 3,
     "assistido": false,
-    "motivo": "Destruição de Asgard; Hulk e Valquíria"
+    "motivo": "Destruição de Asgard; Hulk e Valquíria",
+    "notaDela": null
   },
   {
     "numero": 18,
@@ -159,7 +176,8 @@
     "fase": 3,
     "nota": 3,
     "assistido": false,
-    "motivo": "Wakanda e vibranium, base para Wakanda Para Sempre"
+    "motivo": "Wakanda e vibranium, base para Wakanda Para Sempre",
+    "notaDela": null
   },
   {
     "numero": 19,
@@ -168,7 +186,8 @@
     "fase": 3,
     "nota": 5,
     "assistido": false,
-    "motivo": "O Estalo de Thanos"
+    "motivo": "O Estalo de Thanos",
+    "notaDela": null
   },
   {
     "numero": 20,
@@ -177,7 +196,8 @@
     "fase": 3,
     "nota": 2,
     "assistido": false,
-    "motivo": "Aprofunda o Reino Quântico"
+    "motivo": "Aprofunda o Reino Quântico",
+    "notaDela": null
   },
   {
     "numero": 21,
@@ -186,7 +206,8 @@
     "fase": 3,
     "nota": 3,
     "assistido": false,
-    "motivo": "Carol Danvers, que depois aparece em As Marvels"
+    "motivo": "Carol Danvers, que depois aparece em As Marvels",
+    "notaDela": null
   },
   {
     "numero": 22,
@@ -195,7 +216,8 @@
     "fase": 3,
     "nota": 5,
     "assistido": false,
-    "motivo": "Viagem no tempo, que abre a porta do multiverso"
+    "motivo": "Viagem no tempo, que abre a porta do multiverso",
+    "notaDela": null
   },
   {
     "numero": 23,
@@ -204,7 +226,8 @@
     "fase": 3,
     "nota": 3,
     "assistido": false,
-    "motivo": "Mysterio e revelação de identidade, que leva a Sem Volta Para Casa"
+    "motivo": "Mysterio e revelação de identidade, que leva a Sem Volta Para Casa",
+    "notaDela": null
   },
   {
     "numero": 24,
@@ -213,7 +236,8 @@
     "fase": 4,
     "nota": 2,
     "assistido": false,
-    "motivo": "Introduz Yelena e Contessa Valentina (Thunderbolts)"
+    "motivo": "Introduz Yelena e Contessa Valentina (Thunderbolts)",
+    "notaDela": null
   },
   {
     "numero": 25,
@@ -222,7 +246,8 @@
     "fase": 4,
     "nota": 3,
     "assistido": false,
-    "motivo": "Dez Anéis, Wong e Abominável"
+    "motivo": "Dez Anéis, Wong e Abominável",
+    "notaDela": null
   },
   {
     "numero": 26,
@@ -231,7 +256,8 @@
     "fase": 4,
     "nota": 2,
     "assistido": false,
-    "motivo": "Celestiais e Arishem, ainda sem desfecho"
+    "motivo": "Celestiais e Arishem, ainda sem desfecho",
+    "notaDela": null
   },
   {
     "numero": 27,
@@ -240,7 +266,8 @@
     "fase": 4,
     "nota": 5,
     "assistido": false,
-    "motivo": "Multiverso aberto e retorno dos Aranhas"
+    "motivo": "Multiverso aberto e retorno dos Aranhas",
+    "notaDela": null
   },
   {
     "numero": 28,
@@ -249,7 +276,8 @@
     "fase": 4,
     "nota": 5,
     "assistido": false,
-    "motivo": "Regras do multiverso, Incursões e Wanda"
+    "motivo": "Regras do multiverso, Incursões e Wanda",
+    "notaDela": null
   },
   {
     "numero": 29,
@@ -258,7 +286,8 @@
     "fase": 4,
     "nota": 2,
     "assistido": false,
-    "motivo": "Pouco impacto na saga"
+    "motivo": "Pouco impacto na saga",
+    "notaDela": null
   },
   {
     "numero": 30,
@@ -267,7 +296,8 @@
     "fase": 4,
     "nota": 3,
     "assistido": false,
-    "motivo": "Namor, Talokan e nova Pantera"
+    "motivo": "Namor, Talokan e nova Pantera",
+    "notaDela": null
   },
   {
     "numero": 31,
@@ -276,7 +306,8 @@
     "fase": 5,
     "nota": 5,
     "assistido": false,
-    "motivo": "Apresenta Kang, o vilão original da saga"
+    "motivo": "Apresenta Kang, o vilão original da saga",
+    "notaDela": null
   },
   {
     "numero": 32,
@@ -285,7 +316,8 @@
     "fase": 5,
     "nota": 2,
     "assistido": false,
-    "motivo": "Fecha o arco da equipe, sem ligação com o multiverso"
+    "motivo": "Fecha o arco da equipe, sem ligação com o multiverso",
+    "notaDela": null
   },
   {
     "numero": 33,
@@ -294,7 +326,8 @@
     "fase": 5,
     "nota": 2,
     "assistido": false,
-    "motivo": "Conecta Carol, Monica e Kamala"
+    "motivo": "Conecta Carol, Monica e Kamala",
+    "notaDela": null
   },
   {
     "numero": 34,
@@ -303,7 +336,8 @@
     "fase": 5,
     "nota": 4,
     "assistido": false,
-    "motivo": "TVA, Sagrada Linha do Tempo e entrada dos mutantes"
+    "motivo": "TVA, Sagrada Linha do Tempo e entrada dos mutantes",
+    "notaDela": null
   },
   {
     "numero": 35,
@@ -312,7 +346,8 @@
     "fase": 5,
     "nota": 3,
     "assistido": false,
-    "motivo": "Sam como Capitão, Ross e a Ilha Celestial"
+    "motivo": "Sam como Capitão, Ross e a Ilha Celestial",
+    "notaDela": null
   },
   {
     "numero": 36,
@@ -321,7 +356,8 @@
     "fase": 5,
     "nota": 4,
     "assistido": false,
-    "motivo": "Void/Sentinela e os novos Vingadores"
+    "motivo": "Void/Sentinela e os novos Vingadores",
+    "notaDela": null
   },
   {
     "numero": 37,
@@ -330,7 +366,8 @@
     "fase": 6,
     "nota": 5,
     "assistido": false,
-    "motivo": "Chegada do Quarteto e da Terra-828"
+    "motivo": "Chegada do Quarteto e da Terra-828",
+    "notaDela": null
   },
   {
     "numero": 38,
@@ -339,7 +376,8 @@
     "fase": 6,
     "nota": 4,
     "assistido": false,
-    "motivo": "Peter pós-Sem Volta Para Casa, com Justiceiro e Hulk"
+    "motivo": "Peter pós-Sem Volta Para Casa, com Justiceiro e Hulk",
+    "notaDela": null
   },
   {
     "numero": 39,
@@ -348,6 +386,7 @@
     "fase": 6,
     "nota": 5,
     "assistido": false,
-    "motivo": "Primeiro grande clímax da saga; leva a Secret Wars"
+    "motivo": "Primeiro grande clímax da saga; leva a Secret Wars",
+    "notaDela": null
   }
 ]

@@ -22,12 +22,17 @@ function linha(f) {
   barra.setAttribute("aria-hidden", "true");
   for (let i = 1; i <= 5; i++) barra.append(criar("i", i <= f.nota ? "cheio" : ""));
   nota.append(barra, criar("span", "", `${f.nota} · ${NIVEIS[f.nota]}`));
+  const status = criar("div", "status");
+  status.append(criar("span", "", f.assistido ? "✓ Assistido" : "Falta ver"));
+  if (f.notaDela != null) {
+    status.append(criar("span", "dela", `Nota dela: ${f.notaDela.toLocaleString("pt-BR")}`));
+  }
   li.append(
     criar("span", "numero", f.numero),
     info,
     criar("span", "data", f.lancamento),
     nota,
-    criar("span", "status", f.assistido ? "✓ Assistido" : "Falta ver"),
+    status,
   );
   return li;
 }
