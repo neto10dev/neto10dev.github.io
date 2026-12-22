@@ -4,16 +4,40 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>neto10dev</title>
+  <title>Maratona MCU</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
 </head>
 <body>
-  <main>
-    <h1>neto10dev</h1>
-    <nav aria-label="Links">
-      <a href="https://github.com/neto10dev">GitHub</a>
-    </nav>
-  </main>
+  <header>
+    <h1>Filmes do MCU pro meu Amorzin maratonar</h1>
+    <p id="resumo" role="status">Carregando os filmes…</p>
+    <div id="trilha" aria-hidden="true"></div>
+  </header>
+
+  <div class="filtros">
+    <fieldset>
+      <legend>Mostrar</legend>
+      <label><input type="radio" name="status" value="todos" checked> Todos</label>
+      <label><input type="radio" name="status" value="faltam"> Faltam</label>
+      <label><input type="radio" name="status" value="vistos"> Assistidos</label>
+    </fieldset>
+    <label class="importancia">Importância
+      <select id="minimo">
+        <option value="1">Todas</option>
+        <option value="3">Média ou mais</option>
+        <option value="4">Alta ou mais</option>
+        <option value="5">Só essenciais</option>
+      </select>
+    </label>
+  </div>
+
+  <main id="lista"></main>
+
+  <footer>
+    A nota de 1 a 5 indica a importância do filme para a história: 5 é essencial e 1 é opcional.
+    É uma avaliação editorial, não um dado oficial. Fontes: Comic Basics, Tom's Guide e GamesRadar.
+  </footer>
 </body>
 </html>
