@@ -5,9 +5,9 @@
     "lancamento": "Mai/2008",
     "fase": 1,
     "nota": 4,
-    "assistido": false,
+    "status": "visto",
     "motivo": "Origem do MCU e do Tony Stark",
-    "notaDela": null
+    "notaDela": 5
   },
   {
     "numero": 2,
@@ -15,7 +15,7 @@
     "lancamento": "Jun/2008",
     "fase": 1,
     "nota": 2,
-    "assistido": false,
+    "status": "pulado",
     "motivo": "Introduz Ross e Abominável, que voltam depois",
     "notaDela": null
   },
@@ -25,9 +25,9 @@
     "lancamento": "Mai/2010",
     "fase": 1,
     "nota": 1,
-    "assistido": false,
+    "status": "visto",
     "motivo": "Praticamente isolado",
-    "notaDela": null
+    "notaDela": 4
   },
   {
     "numero": 4,
@@ -35,7 +35,7 @@
     "lancamento": "Mai/2011",
     "fase": 1,
     "nota": 3,
-    "assistido": false,
+    "status": "assistindo",
     "motivo": "Origem de Thor, Loki e Asgard",
     "notaDela": null
   },
@@ -45,9 +45,9 @@
     "lancamento": "Jul/2011",
     "fase": 1,
     "nota": 3,
-    "assistido": true,
+    "status": "visto",
     "motivo": "Origem do Steve Rogers",
-    "notaDela": null
+    "notaDela": 4
   },
   {
     "numero": 6,
@@ -55,7 +55,7 @@
     "lancamento": "Mai/2012",
     "fase": 1,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Nasce a equipe e começa o conflito com Thanos",
     "notaDela": null
   },
@@ -65,7 +65,7 @@
     "lancamento": "Mai/2013",
     "fase": 2,
     "nota": 1,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Pouco impacto no que vem depois",
     "notaDela": null
   },
@@ -75,7 +75,7 @@
     "lancamento": "Nov/2013",
     "fase": 2,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Pedra do Infinito (Éter)",
     "notaDela": null
   },
@@ -85,7 +85,7 @@
     "lancamento": "Abr/2014",
     "fase": 2,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Queda da S.H.I.E.L.D., Bucky e Hydra",
     "notaDela": null
   },
@@ -95,7 +95,7 @@
     "lancamento": "Ago/2014",
     "fase": 2,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Cósmico, Thanos e Pedras do Infinito",
     "notaDela": null
   },
@@ -105,7 +105,7 @@
     "lancamento": "Mai/2015",
     "fase": 2,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Visão, Wanda e a Pedra da Mente",
     "notaDela": null
   },
@@ -115,7 +115,7 @@
     "lancamento": "Jul/2015",
     "fase": 2,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Reino Quântico, base para Kang e Ultimato",
     "notaDela": null
   },
@@ -125,7 +125,7 @@
     "lancamento": "Mai/2016",
     "fase": 3,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Racha dos Vingadores; estreia de Pantera e Aranha",
     "notaDela": null
   },
@@ -135,7 +135,7 @@
     "lancamento": "Nov/2016",
     "fase": 3,
     "nota": 4,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Magia, multiverso e a Joia do Tempo",
     "notaDela": null
   },
@@ -145,7 +145,7 @@
     "lancamento": "Mai/2017",
     "fase": 3,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Foco em personagens, mais isolado",
     "notaDela": null
   },
@@ -155,7 +155,7 @@
     "lancamento": "Jul/2017",
     "fase": 3,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Peter dentro do MCU",
     "notaDela": null
   },
@@ -165,7 +165,7 @@
     "lancamento": "Nov/2017",
     "fase": 3,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Destruição de Asgard; Hulk e Valquíria",
     "notaDela": null
   },
@@ -175,7 +175,7 @@
     "lancamento": "Fev/2018",
     "fase": 3,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Wakanda e vibranium, base para Wakanda Para Sempre",
     "notaDela": null
   },
@@ -185,7 +185,7 @@
     "lancamento": "Abr/2018",
     "fase": 3,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "O Estalo de Thanos",
     "notaDela": null
   },
@@ -195,7 +195,7 @@
     "lancamento": "Jul/2018",
     "fase": 3,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Aprofunda o Reino Quântico",
     "notaDela": null
   },
@@ -205,7 +205,7 @@
     "lancamento": "Mar/2019",
     "fase": 3,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Carol Danvers, que depois aparece em As Marvels",
     "notaDela": null
   },
@@ -215,7 +215,7 @@
     "lancamento": "Abr/2019",
     "fase": 3,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Viagem no tempo, que abre a porta do multiverso",
     "notaDela": null
   },
@@ -225,7 +225,7 @@
     "lancamento": "Jul/2019",
     "fase": 3,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Mysterio e revelação de identidade, que leva a Sem Volta Para Casa",
     "notaDela": null
   },
@@ -235,7 +235,7 @@
     "lancamento": "Jul/2021",
     "fase": 4,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Introduz Yelena e Contessa Valentina (Thunderbolts)",
     "notaDela": null
   },
@@ -245,7 +245,7 @@
     "lancamento": "Set/2021",
     "fase": 4,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Dez Anéis, Wong e Abominável",
     "notaDela": null
   },
@@ -255,7 +255,7 @@
     "lancamento": "Nov/2021",
     "fase": 4,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Celestiais e Arishem, ainda sem desfecho",
     "notaDela": null
   },
@@ -265,7 +265,7 @@
     "lancamento": "Dez/2021",
     "fase": 4,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Multiverso aberto e retorno dos Aranhas",
     "notaDela": null
   },
@@ -275,7 +275,7 @@
     "lancamento": "Mai/2022",
     "fase": 4,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Regras do multiverso, Incursões e Wanda",
     "notaDela": null
   },
@@ -285,7 +285,7 @@
     "lancamento": "Jul/2022",
     "fase": 4,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Pouco impacto na saga",
     "notaDela": null
   },
@@ -295,7 +295,7 @@
     "lancamento": "Nov/2022",
     "fase": 4,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Namor, Talokan e nova Pantera",
     "notaDela": null
   },
@@ -305,7 +305,7 @@
     "lancamento": "Fev/2023",
     "fase": 5,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Apresenta Kang, o vilão original da saga",
     "notaDela": null
   },
@@ -315,7 +315,7 @@
     "lancamento": "Mai/2023",
     "fase": 5,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Fecha o arco da equipe, sem ligação com o multiverso",
     "notaDela": null
   },
@@ -325,7 +325,7 @@
     "lancamento": "Nov/2023",
     "fase": 5,
     "nota": 2,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Conecta Carol, Monica e Kamala",
     "notaDela": null
   },
@@ -335,7 +335,7 @@
     "lancamento": "Jul/2024",
     "fase": 5,
     "nota": 4,
-    "assistido": false,
+    "status": "falta",
     "motivo": "TVA, Sagrada Linha do Tempo e entrada dos mutantes",
     "notaDela": null
   },
@@ -345,7 +345,7 @@
     "lancamento": "Fev/2025",
     "fase": 5,
     "nota": 3,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Sam como Capitão, Ross e a Ilha Celestial",
     "notaDela": null
   },
@@ -355,7 +355,7 @@
     "lancamento": "Mai/2025",
     "fase": 5,
     "nota": 4,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Void/Sentinela e os novos Vingadores",
     "notaDela": null
   },
@@ -365,7 +365,7 @@
     "lancamento": "Jul/2025",
     "fase": 6,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Chegada do Quarteto e da Terra-828",
     "notaDela": null
   },
@@ -375,7 +375,7 @@
     "lancamento": "Jul/2026",
     "fase": 6,
     "nota": 4,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Peter pós-Sem Volta Para Casa, com Justiceiro e Hulk",
     "notaDela": null
   },
@@ -385,7 +385,7 @@
     "lancamento": "18/Dez/2026",
     "fase": 6,
     "nota": 5,
-    "assistido": false,
+    "status": "falta",
     "motivo": "Primeiro grande clímax da saga; leva a Secret Wars",
     "notaDela": null
   }

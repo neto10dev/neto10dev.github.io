@@ -14,6 +14,9 @@
     <h1>Filmes do MCU pro meu Amorzin maratonar</h1>
     <p id="resumo" role="status">Carregando os filmes…</p>
     <div id="trilha" aria-hidden="true"></div>
+    <p id="agora" hidden></p>
+    <p class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true">★★★★★</span>
+      Notas dela: de 1 a 5 estrelas</p>
   </header>
 
   <div class="filtros">
@@ -22,6 +25,7 @@
       <label><input type="radio" name="status" value="todos" checked> Todos</label>
       <label><input type="radio" name="status" value="faltam"> Faltam</label>
       <label><input type="radio" name="status" value="vistos"> Assistidos</label>
+      <label><input type="radio" name="status" value="pulados"> Pulados</label>
     </fieldset>
     <label class="importancia">Importância
       <select id="minimo">
@@ -36,8 +40,8 @@
   <main id="lista"></main>
 
   <footer>
-    A nota ao lado das barras, de 1 a 5, indica a importância do filme para a história: 5 é essencial e 1 é opcional.
-    É uma avaliação editorial, não um dado oficial. "Nota dela" é a opinião de quem está maratonando, também de 1 a 5. Fontes: Comic Basics, Tom's Guide e GamesRadar.
+    As barras, de 1 a 5, indicam a importância do filme para a história: 5 é essencial e 1 é opcional.
+    É uma avaliação editorial, não um dado oficial. As estrelas são a opinião de quem está maratonando. Fontes: Comic Basics, Tom's Guide e GamesRadar.
   </footer>
 </body>
 </html>

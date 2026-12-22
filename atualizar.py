@@ -14,6 +14,8 @@ PLANILHA = PASTA.parent / "Ordem do MCU pro meu amorzin.xlsx"
 COLUNAS = ["#", "Filme", "Lançamento (EUA)", "Fase", "Nota (1-5)",
            "Importância", "Assistiu?", "Por quê", "Nota dela (1-5)"]
 
+STATUS = {"Sim": "visto", "Não": "falta", "Assistindo": "assistindo", "Pulou": "pulado"}
+
 
 def ler_filmes(caminho):
     aba = openpyxl.load_workbook(caminho, read_only=True)["Filmes MCU"]
@@ -27,14 +29,14 @@ def ler_filmes(caminho):
             break
         if nota not in (1, 2, 3, 4, 5):
             sys.exit(f"Nota inválida em '{filme}': {nota!r}")
-        if assistiu not in ("Sim", "Não"):
+        if assistiu not in STATUS:
             sys.exit(f"'Assistiu?' inválido em '{filme}': {assistiu!r}")
         if nota_dela is not None and not (
                 isinstance(nota_dela, (int, float)) and 1 <= nota_dela <= 5):
             sys.exit(f"Nota dela inválida em '{filme}': {nota_dela!r}")
         filmes.append({
             "numero": numero, "filme": filme, "lancamento": str(lancamento),
-            "fase": fase, "nota": nota, "assistido": assistiu == "Sim",
+            "fase": fase, "nota": nota, "status": STATUS[assistiu],
             "motivo": motivo or "", "notaDela": nota_dela,
         })
     if not filmes:
@@ -46,5 +48,5 @@ if __name__ == "__main__":
     filmes = ler_filmes(PLANILHA)
     (PASTA / "filmes.json").write_text(
         json.dumps(filmes, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    vistos = sum(f["assistido"] for f in filmes)
+    vistos = sum(f["status"] == "visto" for f in filmes)
     print(f"{len(filmes)} filmes, {vistos} assistidos")
