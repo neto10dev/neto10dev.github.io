@@ -572,6 +572,62 @@ main#home h1:not(#titulo) { font-size: 2.5rem; }
 .nota-achado strong { font-size: 1.75rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .nota-achado .estrelas { --e: 0.8125rem; height: 1rem; }
 
+/* Jogos */
+.topo-jogo > p { max-width: 65ch; margin: 0.25rem 0 0; color: var(--suave); }
+.topo-jogo h1 small { padding: 0.125rem 0.5rem; vertical-align: middle; color: #2b1213; font: 700 0.9375rem/1.4 Figtree, system-ui, sans-serif; background: var(--estrela); border-radius: 4px; }
+.abas { display: flex; max-width: 26rem; margin: 1.25rem 0 1.5rem; padding: 0.25rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
+.abas a { display: grid; flex: 1; place-items: center; min-height: 2.75rem; color: var(--texto); font-weight: 600; text-decoration: none; border-radius: 5px; }
+.abas [aria-current] { color: var(--fundo); background: var(--texto); }
+.quadro-jogo { display: grid; grid-template-columns: 17rem 1fr; grid-template-rows: auto auto 1fr; gap: 1.25rem 2rem; align-items: start; }
+.quadro-jogo > * { min-width: 0; }
+.poster-secreto { grid-row: 1 / 4; container-type: inline-size; user-select: none; }
+.poster-secreto img { pointer-events: none; }
+.andamento h2 { margin: 0; padding: 0; border: 0; }
+.bolinhas { display: flex; gap: 0.375rem; margin-top: 0.5rem; }
+.bolinhas i { flex: 0 1 2rem; height: 0.5rem; background: var(--vazio); border-radius: 4px; }
+.bolinhas .atual { background: var(--estrela); }
+.bolinhas .errado { background: var(--poltrona); }
+.bolinhas .certo { background: #2fa862; }
+.chute .rotulo { margin-top: 0; }
+.chute .botao { margin-top: 0.75rem; }
+.opcao-jogo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; min-height: 2.75rem; padding: 0.5rem 0.625rem; color: var(--texto); font: inherit; text-align: left; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.opcao-jogo:hover, .opcao-jogo:focus-visible { background: var(--painel); }
+.opcao-jogo strong { min-width: 0; overflow-wrap: anywhere; }
+.opcao-jogo small { flex: none; color: var(--suave); font-size: 0.9375rem; }
+.pistas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.625rem; margin: 0; }
+.pistas > div { padding: 0.625rem 0.875rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
+.pistas > .nova { grid-column: 1 / -1; border-color: var(--estrela); }
+.pistas dt { color: var(--suave); font-size: 0.875rem; }
+.pistas dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.fim-jogo h2 { margin: 0; padding: 0; border: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.1; overflow-wrap: anywhere; }
+.fim-jogo #contagem { color: var(--texto); font-variant-numeric: tabular-nums; }
+.legenda-jogo { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; margin: 0.5rem 0 0; color: var(--suave); font-size: 0.9375rem; }
+.legenda-jogo span { display: inline-flex; align-items: center; gap: 0.375rem; }
+.legenda-jogo i { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; font-style: normal; font-size: 0.875rem; }
+.tentativas { list-style: none; margin: 0; padding: 0; }
+.tentativas li { padding: 1rem 0; border-bottom: 1px solid var(--linha); }
+.tentativas p { display: flex; margin: 0; overflow-wrap: anywhere; }
+.tentativas p strong { min-width: 0; font-size: 1.125rem; line-height: 1.3; }
+.pecas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; margin-top: 0.625rem; }
+.peca { min-width: 0; padding: 0.5rem 0.625rem; color: #fff; background: #3a2d30; border-radius: 6px; }
+.peca.certo { background: var(--verde); }
+.peca.perto { color: #2b1213; background: var(--estrela); }
+.peca small { display: flex; justify-content: space-between; font-size: 0.8125rem; }
+.peca small i { font-style: normal; font-weight: 700; }
+.peca > span { display: block; font-size: 0.9375rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.ontem { margin: 1.5rem 0 0; color: var(--suave); }
+.ontem a { color: var(--destaque); }
+/* Embaixo, o aviso cobriria a pista nova */
+body.dentro:has(#jogos:not([hidden])) #aviso { top: 4.5rem; bottom: auto; }
+.sem-fundo { padding: 0; font: inherit; font-weight: 600; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+.ranking { list-style: none; margin: 0; padding: 0; }
+.ranking .posicao { flex: none; width: 1.75rem; font-size: 1.5rem; text-align: center; }
+.ranking .quem { flex: 1; }
+.ranking small { display: block; color: var(--suave); }
+.ranking .pontos { flex: none; color: var(--suave); font-size: 0.875rem; text-align: right; }
+.ranking .pontos strong { display: block; color: var(--texto); font-size: 1.375rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ranking .eu .posicao { color: var(--estrela); }
+
 /* Página de um filme */
 .ficha { display: grid; grid-template-columns: 17rem 1fr; gap: 2rem; align-items: start; margin-top: 0.75rem; }
 .ficha .poster { font-size: 1rem; }
@@ -844,6 +900,18 @@ main .submenu { z-index: 5; }
   [data-tela="perfil"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 20.5c1-4 4-6 8-6s7 2 8 6'/%3E%3C/svg%3E"); }
   [data-tela="comunidade"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='3.5'/%3E%3Cpath d='M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.700 3.500 5.500'/%3E%3C/svg%3E"); }
   [data-tela="aprovacoes"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 4.500-3.200 7.700-8 9-4.800-1.300-8-4.500-8-9V6z'/%3E%3Cpath d='M8.500 12l2.500 2.500 4.500-5'/%3E%3C/svg%3E"); }
+  [data-tela="jogos"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7h10a5 5 0 0 1 5 5v2a3.500 3.500 0 0 1-6.500 1.800L15 15H9l-.5.8A3.500 3.500 0 0 1 2 14v-2a5 5 0 0 1 5-5zM7 10v3M5.500 11.500h3M16 11.500h.01'/%3E%3C/svg%3E"); }
+  .quadro-jogo { grid-template-columns: 8.5rem 1fr; grid-template-rows: none; gap: 1rem; }
+  .quadro-jogo .poster-secreto { grid-row: auto; }
+  .andamento { align-self: center; }
+  .andamento h2 { font-size: 1.625rem; }
+  .bolinhas { flex-wrap: wrap; }
+  .bolinhas i { flex: 0 0 calc(20% - 0.3rem); }
+  .quadro-jogo > :is(.chute, .fim-jogo, .pistas) { grid-column: 1 / -1; }
+  .chute .botao, .fim-jogo .botao { width: 100%; justify-content: center; }
+  .pecas { grid-template-columns: repeat(3, 1fr); gap: 0.375rem; }
+  .peca { padding: 0.5rem; }
+  .peca > span { font-size: 0.875rem; }
   #topo nav .submenu { top: auto; bottom: calc(100% + 0.5rem); }
   #topo nav .menu:nth-of-type(3) .submenu { left: auto; right: 0.5rem; }
   .submenu > * { min-height: 2.75rem; }

@@ -47,6 +47,8 @@ const vazio = () => ({
   tmdb: null,       // chave de leitura do TMDB; fica no Firebase, nunca neste código
   watchmode: null,  // chave do Watchmode, que dá os links diretos dos streamings; também só no Firebase
   streamings: {},   // links do Watchmode de cada filme aberto
+  pontos: {},       // pontos dos amigos no jogo
+  jogo: null,       // jogo de adivinhar o filme: lista, partida de hoje, pontos e treino
   filmeDoDia: undefined, // sugestão do dia; null se a busca falhou
   emAlta: undefined, // filmes e séries do dia no TMDB; null se a busca falhou
   avaliacoes: {},   // minhas avaliações individuais, pelo número do filme no TMDB
@@ -127,10 +129,10 @@ function interruptor(chave, texto, ligado, aoMudar) {
   entrada.onchange = () => aoMudar(entrada.checked);
   return compor("label", "interruptor", entrada, texto);
 }
-async function copiarTexto(texto) {
+async function copiarTexto(texto, aviso = "Link copiado") {
   try {
     await navigator.clipboard.writeText(texto);
-    avisar("Link copiado", true);
+    avisar(aviso, true);
     return true;
   } catch {
     return false;
@@ -163,9 +165,9 @@ async function mudarStatus(f, status, nota) {
   if (await acoes.salvarFilme(f, status, nota) && termina) festejar(nome);
 }
 
-function festejar(nome) {
+function festejar(nome, titulo = "Lista completa!") {
   $(".festa")?.remove();
-  const festa = compor("div", "festa", compor("div", "festa-texto", criar("strong", "", "Lista completa!"), criar("span", "", nome)));
+  const festa = compor("div", "festa", compor("div", "festa-texto", criar("strong", "", titulo), criar("span", "", nome)));
   festa.setAttribute("role", "status");
   if (!semMovimento()) {
     for (let i = 0; i < 44; i += 1) {
@@ -727,13 +729,14 @@ const ehFilme = (sub) => /^filme-\d{1,9}$/.test(sub ?? "");
 
 const duracao = (min) => (min > 0 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : "");
 
+const dolares = (v) => {
+  if (!(v > 0)) return "Não informado";
+  const [valor, um, varios] = v >= 1e9 ? [v / 1e9, "bilhão", "bilhões"] : v >= 1e6 ? [v / 1e6, "milhão", "milhões"] : [v, "", ""];
+  return `US$ ${valor.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${valor < 2 ? um : varios}`.trim();
+};
+
 // O que vai no painel ao lado do filme.
 function detalhesDe(d) {
-  const dolares = (v) => {
-    if (!(v > 0)) return "Não informado";
-    const [valor, um, varios] = v >= 1e9 ? [v / 1e9, "bilhão", "bilhões"] : v >= 1e6 ? [v / 1e6, "milhão", "milhões"] : [v, "", ""];
-    return `US$ ${valor.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${valor < 2 ? um : varios}`.trim();
-  };
   const brasil = (d.release_dates?.results ?? []).find((r) => r.iso_3166_1 === "BR")?.release_dates ?? [];
   const cinema = brasil.filter((r) => r.type === 3 || r.type === 2).map((r) => r.release_date).sort()[0];
   const data = Date.parse(cinema ?? d.release_date);
@@ -2447,6 +2450,366 @@ function mostrarPerfil() {
   else tela.append(criar("p", "nenhum", "Quem entrar no site pela primeira vez aparece aqui."));
 }
 
+/* ---------- Jogos ---------- */
+
+// O dia do jogo vira à meia-noite de Brasília, igual para todos. As regras do Firebase fazem a mesma conta.
+const FUSO = 3 * 3600e3;
+const diaDoJogo = () => Math.floor((Date.now() - FUSO) / 86400e3);
+const TENTATIVAS = 10;
+const BORRAO = [13, 11.5, 10, 8.5, 7, 5.75, 4.5, 3.5, 2.5, 1.6]; // em % da largura do pôster, a cada tentativa
+
+const filmeDoJogo = (j, dia = j.dia) => j.filmes[(dia - j.inicio) % j.filmes.length];
+
+// Os filmes mais votados do TMDB, embaralhados. O administrador cria a lista uma vez, ao abrir a aba.
+async function sortearFilmes() {
+  const achados = new Map();
+  for (let n = 1; n <= 30 && achados.size < 500; n += 5) {
+    const paginas = await Promise.all([0, 1, 2, 3, 4].map((i) =>
+      tmdb("discover/movie", { sort_by: "vote_count.desc", include_adult: "false", page: String(n + i) })));
+    for (const f of paginas.flatMap((p) => p.results)) {
+      const { nome, ano, poster } = limparItem({ ...doTmdb(f), id: "" });
+      if (!nome || !ano || !poster || achados.size >= 500) continue;
+      const original = String(f.original_title ?? "").slice(0, 120);
+      achados.set(f.id, { tmdb: f.id, nome, ano, ...(original && original !== nome && { original }) });
+    }
+  }
+  const lista = [...achados.values()];
+  for (let i = lista.length - 1; i > 0; i -= 1) {
+    const k = Math.floor(Math.random() * (i + 1));
+    [lista[i], lista[k]] = [lista[k], lista[i]];
+  }
+  return lista;
+}
+
+// O que o jogo compara e revela. undefined enquanto carrega, null se a busca falhou.
+function fichaDoJogo(id) {
+  const meu = estado;
+  const { fichas } = meu.jogo;
+  if (!(id in fichas)) {
+    fichas[id] = undefined;
+    tmdb(`movie/${id}`, { append_to_response: "credits" }).then((d) => {
+      const paises = new Intl.DisplayNames("pt-BR", { type: "region" });
+      const { nome, ano, poster, sinopse } = limparItem({ ...doTmdb(d), id: "" });
+      fichas[id] = {
+        id, nome, ano, poster, sinopse,
+        generos: (d.genres ?? []).map((g) => String(g.name)),
+        paises: (d.production_countries ?? []).map((p) => { try { return paises.of(p.iso_3166_1); } catch { return String(p.name); } }),
+        minutos: d.runtime || 0,
+        nota: d.vote_average || 0,
+        bilheteria: d.revenue || 0,
+        direcao: (d.credits?.crew ?? []).filter((p) => p.job === "Director").map((p) => String(p.name)),
+        elenco: (d.credits?.cast ?? []).slice(0, 12).map((p) => ({ nome: String(p.name), papel: String(p.character ?? "").replace(/\s*\(.*?\)/g, "").split(" / ")[0].trim() })),
+      };
+    }).catch(() => { fichas[id] = null; }).then(() => { if (estado === meu && telaAtual() === "jogos") atualizar(); });
+  }
+  return fichas[id];
+}
+
+// A sinopse não pode entregar o título: as palavras dele viram pontos.
+function semTitulo(texto, nome) {
+  const palavras = nome.split(/[^\p{L}\p{N}]+/u).filter((p) => p.length > 3);
+  if (!palavras.length) return texto;
+  return texto.replace(new RegExp(`(?<![\\p{L}\\p{N}])(${palavras.join("|")})(?![\\p{L}\\p{N}])`, "giu"), "•••");
+}
+const encurtar = (texto, max) => (texto.length <= max ? texto : `${texto.slice(0, max).replace(/\s+\S*$/, "")}…`);
+
+// Uma pista por tentativa, da mais vaga à mais reveladora. A primeira é só o ano.
+const PISTAS = [
+  ["Lançamento", (f) => f.ano],
+  ["Gênero", (f) => f.generos.join(", ")],
+  ["País e duração", (f) => [f.paises.join(", "), duracao(f.minutos)].filter(Boolean).join(" · ")],
+  ["Nota no TMDB e bilheteria", (f) => [f.nota && `${f.nota.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} de 10`, f.bilheteria && dolares(f.bilheteria)].filter(Boolean).join(" · ")],
+  ["Também no elenco", (f) => f.elenco.slice(3, 6).map((p) => p.nome).join(", ")],
+  ["Direção", (f) => f.direcao.join(", ")],
+  ["Sinopse", (f) => f.sinopse && encurtar(semTitulo(f.sinopse, f.nome), 320)],
+  ["Protagonista", (f) => f.elenco[0]?.nome],
+  ["Quem ele ou ela interpreta", (f) => f.elenco[0]?.papel],
+  ["Iniciais do título", (f) => f.nome.replace(/[\p{L}\p{N}]+/gu, (p) => p[0] + " _".repeat(p.length - 1)).replace(/ (?=[\p{L}\p{N}])/gu, "\u2003")],
+];
+
+const SINAIS = { certo: ["✓", "🟩", "igual"], perto: ["≈", "🟨", "perto"], errado: ["✕", "⬛", "diferente"] };
+function comparar(f, alvo) {
+  const nomes = (lista) => lista.map((p) => p.nome);
+  const listas = (a, b) => {
+    const comuns = a.filter((x) => b.includes(x)).length;
+    return !comuns ? "errado" : comuns === a.length && comuns === b.length ? "certo" : "perto";
+  };
+  const numeros = (a, b, perto) => (a === b ? "certo" : Math.abs(a - b) <= perto ? "perto" : "errado");
+  const seta = (a, b) => (a === b ? "" : a < b ? " ⬆" : " ⬇");
+  const comuns = nomes(f.elenco).filter((n) => nomes(alvo.elenco).includes(n));
+  const mesmoAstro = f.elenco[0] && f.elenco[0].nome === alvo.elenco[0]?.nome;
+  const [ano, anoAlvo] = [Number(f.ano), Number(alvo.ano)];
+  return [
+    ["Ano", f.ano + seta(ano, anoAlvo), numeros(ano, anoAlvo, 3)],
+    ["Gênero", f.generos.slice(0, 3).join(", "), listas(f.generos, alvo.generos)],
+    ["Direção", f.direcao.slice(0, 2).join(", "), listas(f.direcao, alvo.direcao)],
+    ["Elenco", (comuns.length ? comuns : nomes(f.elenco)).slice(0, 2).join(", "), f.id === alvo.id || mesmoAstro ? "certo" : comuns.length ? "perto" : "errado"],
+    ["País", f.paises.slice(0, 2).join(", "), listas(f.paises, alvo.paises)],
+    ["Duração", (duracao(f.minutos) || "Sem dado") + seta(f.minutos, alvo.minutos), numeros(f.minutos, alvo.minutos, 15)],
+  ];
+}
+
+const partidaNova = () => ({ chutes: [], fim: false, acertou: false });
+const depoisDoChute = (p, id, resposta) => {
+  const chutes = [...p.chutes, id];
+  const acertou = id === resposta;
+  return { chutes, acertou, fim: acertou || chutes.length === TENTATIVAS };
+};
+const pontosDe = (p) => (p.acertou ? TENTATIVAS + 1 - p.chutes.length : 0);
+const nomeNoJogo = (id) => estado.jogo.filmes.find((f) => f.tmdb === id)?.nome ?? "Filme";
+
+function novoTreino() {
+  const j = estado.jogo;
+  const antes = j.treino?.resposta;
+  let resposta;
+  // O filme de hoje fica de fora, para o treino não entregar a resposta.
+  do { resposta = j.filmes[Math.floor(Math.random() * j.filmes.length)].tmdb; } while (resposta === filmeDoJogo(j).tmdb || resposta === antes);
+  j.treino = { ...partidaNova(), resposta };
+  delete estado.caixas.treino;
+}
+
+async function chutar(id, treino) {
+  const j = estado.jogo;
+  const antes = treino ? j.treino : j.partida;
+  if (j.salvando || antes.fim) return;
+  if (id && antes.chutes.includes(id)) { avisar(`Você já tentou ${nomeNoJogo(id)}.`, true); return; }
+  const resposta = treino ? antes.resposta : filmeDoJogo(j).tmdb;
+  const depois = depoisDoChute(antes, id, resposta);
+  const texto = depois.fim ? "" : `${id ? `Não é ${nomeNoJogo(id)}. ` : ""}Nova pista: ${PISTAS[depois.chutes.length][0]}`;
+  momentos.chute = Date.now();
+  if (treino) {
+    j.treino = { ...depois, resposta };
+    avisar(texto, true);
+  } else if (!await acoes.salvarPartida(depois, texto)) return;
+  if (estado.jogo !== j) return;
+  delete estado.caixas[treino ? "treino" : "jogo"];
+  atualizar();
+  if (depois.acertou) festejar(nomeNoJogo(resposta), "Acertou!");
+  // No celular, focar o campo abriria o teclado por cima da pista nova.
+  else if (!depois.fim && matchMedia("(pointer: fine)").matches) $("#jogos input[type=search]")?.focus({ preventScroll: true });
+}
+
+function campoDeChute(treino, partida) {
+  const simples = (t) => semAcento(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const caixa = pesquisa(treino ? "treino" : "jogo", "Qual é o filme?", "Digite o nome do filme", (texto, aviso, achados) => {
+    const busca = simples(texto);
+    const { chutes } = treino ? estado.jogo.treino : estado.jogo.partida;
+    const comeca = (f) => simples(f.nome).startsWith(busca);
+    const lista = busca.length < 2 ? [] : estado.jogo.filmes
+      .filter((f) => [f.nome, f.original ?? ""].some((n) => simples(n).includes(busca)) && !chutes.includes(f.tmdb))
+      .sort((a, b) => comeca(b) - comeca(a) || a.nome.localeCompare(b.nome, "pt-BR")).slice(0, 6);
+    aviso.textContent = busca.length >= 2 && !lista.length ? `“${texto}” não está entre os filmes do jogo ou já foi tentado.` : "";
+    achados.replaceChildren(...lista.map((f) => {
+      const botao = acionar("opcao-jogo", undefined, () => chutar(f.tmdb, treino));
+      botao.append(criar("strong", "", f.nome), criar("small", "", f.ano));
+      return compor("li", "", botao);
+    }));
+  });
+  // Enter leva à primeira opção; outro Enter confirma. Assim ninguém gasta uma tentativa sem querer.
+  caixa.onkeydown = (e) => {
+    if (e.key !== "Enter" || !e.target.matches("input")) return;
+    e.preventDefault();
+    caixa.querySelector(".opcao-jogo")?.focus();
+  };
+  const pular = acionar("botao secundario", partida.chutes.length === TENTATIVAS - 1 ? "Desistir e ver a resposta" : "Pular e ver outra pista", () => chutar(0, treino));
+  return compor("div", "chute", caixa, pular);
+}
+
+function textoResultado(partida, alvo) {
+  const linhas = partida.chutes.map((id) => {
+    const f = id && fichaDoJogo(id);
+    return f ? comparar(f, alvo).map(([, , grau]) => SINAIS[grau][1]).join("") : "⬜".repeat(6);
+  });
+  const j = estado.jogo;
+  return `Meia Estrela · Filme secreto nº ${j.dia - j.inicio + 1}\n${partida.acertou ? partida.chutes.length : "X"}/${TENTATIVAS} · ${pontosDe(partida)} ${pontosDe(partida) === 1 ? "ponto" : "pontos"}\n\n${linhas.join("\n")}\n\nhttps://neto10dev.github.io/#jogos`;
+}
+async function compartilhar(texto) {
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ text: texto }); return; } catch (erro) { if (erro.name === "AbortError") return; }
+  }
+  if (!await copiarTexto(texto, "Resultado copiado. É só colar na conversa.")) avisar("Não foi possível copiar o resultado.", true);
+}
+
+const faltaParaAmanha = () => {
+  const s = Math.max(0, Math.ceil(((diaDoJogo() + 1) * 86400e3 + FUSO - Date.now()) / 1000));
+  return [s / 3600, (s / 60) % 60, s % 60].map((n) => String(Math.floor(n)).padStart(2, "0")).join(":");
+};
+setInterval(() => {
+  const relogioJogo = $("#contagem");
+  if (!relogioJogo) return;
+  if (estado.jogo && estado.jogo.dia !== diaDoJogo()) atualizar();
+  else relogioJogo.textContent = faltaParaAmanha();
+}, 1000);
+
+function fimDeJogo(partida, alvo, treino) {
+  const n = partida.chutes.length;
+  const botoes = compor("div", "acoes-foto", elo("botao", "Ver e avaliar o filme", `#filme/${alvo.id}`));
+  if (treino) botoes.append(acionar("botao secundario", "Treinar com outro filme", () => { novoTreino(); atualizar(); scrollTo(0, 0); }));
+  else botoes.append(acionar("botao secundario", "Compartilhar resultado", () => compartilhar(textoResultado(partida, alvo))), elo("trailer", "Jogar um treino", "#jogos/treino"));
+  const pontos = pontosDe(partida);
+  const fim = compor("div", "fim-jogo quem",
+    criar("p", "papel", partida.acertou ? `Você acertou ${n === 1 ? "de primeira" : `em ${n} tentativas`}` : "Não foi dessa vez. O filme era"),
+    criar("h2", "", alvo.nome), criar("p", "", treino ? "Treino não vale pontos." : `${pontos} ${pontos === 1 ? "ponto" : "pontos"} hoje`));
+  if (!treino) {
+    const relogioJogo = criar("strong", "", faltaParaAmanha());
+    relogioJogo.id = "contagem";
+    fim.append(compor("p", "", "Próximo filme em ", relogioJogo));
+  }
+  fim.append(botoes);
+  return fim;
+}
+
+function quadroDoJogo(partida, idAlvo, treino) {
+  const alvo = fichaDoJogo(idAlvo);
+  if (alvo === undefined) return [criar("p", "nenhum", "Preparando o filme…")];
+  if (alvo === null) {
+    return [criar("p", "nenhum", "Não foi possível carregar o filme agora."),
+      acionar("botao", "Tentar de novo", () => { delete estado.jogo.fichas[idAlvo]; atualizar(); })];
+  }
+  const n = partida.chutes.length;
+  const poster = criar("div", "poster poster-secreto");
+  if (alvo.poster) {
+    const img = criar("img");
+    img.src = capaTmdb(alvo.poster, "w500");
+    img.alt = partida.fim ? `Pôster de ${alvo.nome}` : "Pôster borrado do filme secreto";
+    img.draggable = false;
+    const nivel = (i) => ({ filter: `blur(${BORRAO[i]}cqw)`, scale: "1.15" });
+    const agora = partida.fim ? { filter: "blur(0)", scale: "1" } : nivel(n);
+    Object.assign(img.style, agora);
+    if (n) animar(img, "chute", 1200, [nivel(n - 1), agora], { easing: "ease-out" });
+    poster.append(img);
+  }
+  const bolinhas = criar("div", "bolinhas");
+  bolinhas.setAttribute("aria-hidden", "true");
+  bolinhas.append(...Array.from({ length: TENTATIVAS }, (_, i) =>
+    criar("i", i >= n ? (i === n && !partida.fim ? "atual" : "") : partida.acertou && i === n - 1 ? "certo" : "errado")));
+  const placar = compor("div", "andamento", criar("h2", "", partida.fim ? "Fim de jogo" : `Tentativa ${n + 1} de ${TENTATIVAS}`), bolinhas);
+
+  const pistas = criar("dl", "pistas");
+  // A mais nova em cima, perto do campo.
+  const abertas = PISTAS.slice(0, partida.fim ? n : n + 1).map(([rotulo, valor], i) => {
+    const linha = compor("div", i === n && !partida.fim && n ? "nova" : "", criar("dt", "", rotulo), criar("dd", "", valor(alvo) || "O TMDB não informa"));
+    if (i === n) animar(linha, "chute", 900, [{ opacity: 0, translate: "0 -0.5rem" }, { opacity: 0, translate: "0 -0.5rem", offset: 0.4 }, { opacity: 1, translate: "0 0" }]);
+    return linha;
+  });
+  pistas.append(...abertas.reverse());
+  const quadro = compor("div", "quadro-jogo", poster, placar,
+    partida.fim ? fimDeJogo(partida, alvo, treino) : campoDeChute(treino, partida), pistas);
+  if (!n) return [quadro];
+
+  const ol = criar("ol", "tentativas");
+  ol.append(...partida.chutes.map((id, i) => {
+    const li = criar("li");
+    const titulo = compor("p", "", criar("span", "ordem", `${i + 1}.`), criar("strong", "", id ? nomeNoJogo(id) : "Pulou"));
+    li.append(titulo);
+    if (!id) return li;
+    const f = fichaDoJogo(id);
+    if (!f) { li.append(criar("p", "nenhum", f === null ? "Não foi possível comparar este filme." : "Comparando…")); return li; }
+    const pecas = criar("div", "pecas");
+    pecas.append(...comparar(f, alvo).map(([rotulo, valor, grau], k) => {
+      const [sinal, , leitura] = SINAIS[grau];
+      const marca = criar("i", "", sinal);
+      marca.setAttribute("role", "img");
+      marca.setAttribute("aria-label", leitura);
+      const peca = compor("div", `peca ${grau}`, compor("small", "", rotulo, marca), criar("span", "", valor || "Sem dado"));
+      if (i === n - 1) {
+        const inicio = 0.1 * k;
+        const virada = { rotate: "x 90deg", opacity: 0 };
+        animar(peca, "chute", 1300, [virada, { ...virada, offset: inicio + 0.01 }, { rotate: "x 0deg", opacity: 1, offset: inicio + 0.35 }, { rotate: "x 0deg", opacity: 1 }]);
+      }
+      return peca;
+    }));
+    li.append(pecas);
+    return li;
+  }).reverse());
+  const legenda = criar("p", "legenda-jogo");
+  legenda.append(...[["certo", "igual"], ["perto", "parecido"], ["errado", "diferente"]].map(([grau, texto]) =>
+    compor("span", "", criar("i", `peca ${grau}`, SINAIS[grau][0]), texto)), criar("span", "", "⬆ ⬇ o filme secreto tem mais ou menos"));
+  return [quadro, compor("section", "amigos", criar("h2", "", "Suas tentativas"), legenda, ol)];
+}
+
+// A sequência só vale se a última partida foi hoje ou ontem.
+const sequenciaDe = (r, hoje) => (r && r.dia >= hoje - 1 ? r.sequencia : 0);
+
+function estatisticasDoJogo() {
+  const { resumo: r, dia } = estado.jogo;
+  const secao = compor("section", "amigos", criar("h2", "", "Suas estatísticas"));
+  if (!r) { secao.append(criar("p", "nenhum", "Termine a partida de hoje para começar a sua sequência.")); return secao; }
+  const numeros = criar("p", "numeros");
+  const media = r.vitorias ? TENTATIVAS + 1 - r.pontos / r.vitorias : null;
+  numeros.append(...[
+    contar(r.pontos, "ponto", "pontos"), contar(r.jogos, "partida", "partidas"),
+    [criar("strong", "", `${Math.round((r.vitorias / r.jogos) * 100)}%`), " de acerto"],
+    contar(sequenciaDe(r, dia), "acerto seguido", "acertos seguidos"), [criar("strong", "", String(r.melhor)), " na melhor sequência"],
+    ...(media ? [[criar("strong", "", media.toLocaleString("pt-BR", { maximumFractionDigits: 1 })), " tentativas em média"]] : []),
+  ].map((partes) => compor("span", "", ...partes)));
+  secao.append(numeros);
+  return secao;
+}
+
+function rankingDoJogo() {
+  const j = estado.jogo;
+  const eu = estado.usuario.uid;
+  for (const uid of estado.recebi) acoes.acompanharPontos(uid);
+  const gente = [eu, ...estado.recebi].map((uid) => ({ uid, r: uid === eu ? j.resumo : estado.pontos[uid] }))
+    .sort((a, b) => (b.r?.pontos ?? 0) - (a.r?.pontos ?? 0) || (b.r?.vitorias ?? 0) - (a.r?.vitorias ?? 0) || nomeDe(a.uid).localeCompare(nomeDe(b.uid)));
+  const ol = criar("ol", "ranking");
+  ol.append(...gente.map(({ uid, r }) => {
+    const pontos = r?.pontos ?? 0;
+    const posicao = 1 + gente.filter((g) => (g.r?.pontos ?? 0) > pontos).length;
+    const sequencia = sequenciaDe(r, j.dia);
+    // O resultado de hoje dos outros só aparece depois da minha partida.
+    const hoje = r?.dia !== j.dia ? "ainda não terminou hoje" : !j.partida?.fim ? "já jogou hoje"
+      : r.tentativas ? `acertou hoje em ${r.tentativas}` : "não acertou hoje";
+    return compor("li", uid === eu ? "amigo eu" : "amigo", criar("span", "posicao", String(posicao)), avatar(estado.perfis[uid] ?? meuPerfil()),
+      compor("div", "quem", compor("strong", "", pessoa(uid, uid === eu ? "Você" : undefined)),
+        criar("small", "", [hoje, sequencia > 1 && `${sequencia} acertos seguidos`].filter(Boolean).join(" · "))),
+      compor("span", "pontos", criar("strong", "", String(pontos)), pontos === 1 ? " ponto" : " pontos"));
+  }));
+  const secao = compor("section", "amigos", criar("h2", "", "Ranking dos amigos"), ol);
+  const fora = estado.dei.filter((uid) => !estado.recebi.includes(uid)).length;
+  if (fora) secao.append(criar("p", "nenhum", `${fora === 1 ? "1 amigo ainda não adicionou" : `${fora} amigos ainda não adicionaram`} você. Os pontos aparecem quando a pessoa também adicionar.`));
+  if (!estado.recebi.length) secao.append(elo("trailer", "Adicionar amigos", "#adicionar"));
+  return secao;
+}
+
+function mostrarJogos() {
+  const tela = $("#jogos");
+  const treino = rota().id === "treino";
+  if (estado.tmdb) acoes.abrirJogo();
+  const abas = criar("nav", "abas");
+  abas.setAttribute("aria-label", "Modo de jogo");
+  abas.append(...[["Valendo pontos", "#jogos", !treino], ["Treino", "#jogos/treino", treino]].map(([texto, href, ativa]) => {
+    const a = elo("", texto, href);
+    if (ativa) a.setAttribute("aria-current", "page");
+    return a;
+  }));
+  const topo = compor("div", "topo-jogo", compor("h1", "", "Filme secreto ", criar("small", "", "beta")),
+    criar("p", "", treino ? "Jogue quantas vezes quiser. O treino não vale pontos nem mexe na sua sequência."
+      : `Um filme por dia, igual para todos. Acertar de primeira vale ${TENTATIVAS} pontos, e cada tentativa a mais tira um.`), abas);
+  const j = estado.jogo;
+  const dizer = (...partes) => tela.replaceChildren(topo, ...partes);
+  if (!estado.tmdb) { dizer(criar("p", "nenhum", estado.tmdbLido ? "O jogo precisa da busca de filmes, que ainda não foi ativada." : "Carregando…")); return; }
+  if (!j || j.situacao === "carregando") { dizer(criar("p", "nenhum", "Carregando o jogo…")); return; }
+  if (j.situacao === "vazio") { dizer(criar("p", "nenhum", estado.admin ? "Montando a lista com os 500 filmes. Leva alguns segundos…" : "O jogo ainda está sendo preparado. Volte daqui a pouco.")); return; }
+  if (j.situacao === "erro") {
+    dizer(criar("p", "nenhum", "Não foi possível carregar o jogo."), acionar("botao", "Tentar de novo", () => { estado.jogo = null; atualizar(); }));
+    return;
+  }
+  if (treino) {
+    if (!j.treino) novoTreino();
+    const trocar = j.treino.fim ? [] : [acionar("trailer sem-fundo", "Trocar de filme", () => { novoTreino(); atualizar(); })];
+    dizer(...quadroDoJogo(j.treino, j.treino.resposta, true), ...trocar);
+    return;
+  }
+  if (j.faltaRegra) { dizer(criar("p", "nenhum", estado.admin ? "Falta publicar as regras novas no Firebase. Até lá, só o treino funciona." : "A partida que vale pontos ainda está sendo ativada. Por enquanto, aproveite o treino."), elo("botao", "Jogar um treino", "#jogos/treino")); return; }
+  if (!j.partida || j.resumo === undefined) { dizer(criar("p", "nenhum", "Carregando a sua partida…")); return; }
+  const ontem = j.dia > j.inicio ? filmeDoJogo(j, j.dia - 1) : null;
+  dizer(...quadroDoJogo(j.partida, filmeDoJogo(j).tmdb, false),
+    ...(ontem ? [compor("p", "ontem", "O filme de ontem era ", elo("", ontem.nome, `#filme/${ontem.tmdb}`), ".")] : []),
+    compor("div", "colunas", rankingDoJogo(), estatisticasDoJogo()));
+}
+
 /* ---------- Telas ---------- */
 
 function rota() {
@@ -2465,7 +2828,7 @@ const TELAS = {
   adicionar: ["Adicionar amigos", mostrarAdicionar], amigos: ["Lista de amigos", mostrarAmigos],
   amigo: ["Amigo", mostrarAmigo], aprovacoes: ["Aprovações", () => {}],
   convites: ["Convites", mostrarConvites], envio: ["Convidar", mostrarEnvio],
-  duelos: ["Duelos", mostrarDuelos], duelo: ["Duelo", mostrarDuelo], filme: ["Filme", mostrarFilme],
+  duelos: ["Duelos", mostrarDuelos], duelo: ["Duelo", mostrarDuelo], filme: ["Filme", mostrarFilme], jogos: ["Jogos", mostrarJogos],
 };
 const MENU = { capa: "perfil", listas: "listas", lista: "listas", editor: "listas", adicionar: "comunidade", amigos: "comunidade", amigo: "comunidade",
   convites: "comunidade", envio: "comunidade", duelos: "comunidade", duelo: "comunidade" };
@@ -2527,7 +2890,7 @@ function fechar() {
   larguraTitulo = 0;
   noticias.secao = null; // o filtro de spoiler muda de uma conta para outra
   for (const id of ["titulo", "resumo", "trilha", "agora", "itens", "rodape", "cabeca", "home", "listas", "editor", "perfil", "capa",
-    "adicionar", "amigos", "amigo", "aprovacoes", "convites", "envio", "duelos", "duelo", "filme", "chegada", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
+    "adicionar", "amigos", "amigo", "aprovacoes", "convites", "envio", "duelos", "duelo", "filme", "jogos", "chegada", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
   mostrarTela();
 }
 
@@ -2937,7 +3300,79 @@ async function iniciar() {
       }
     }
 
+    // Jogo do dia. A partida e os pontos são acompanhados ao vivo, para continuar em outro aparelho.
+    const jogoRef = fs.doc(db, "conteudo", "jogo");
+    const pontosRef = (uid) => fs.doc(db, "jogos", uid);
+    const partidaRef = (dia) => fs.doc(db, "jogos", usuario.uid, "partidas", String(dia));
+    async function abrirJogo() {
+      const dia = diaDoJogo();
+      if (meu.jogo && meu.jogo.dia === dia && !(meu.jogo.situacao === "vazio" && meu.admin && !meu.jogo.montando)) return;
+      const anterior = meu.jogo;
+      const j = meu.jogo = { situacao: "carregando", dia, filmes: [], inicio: dia, fichas: {}, treino: null, partida: null, resumo: undefined };
+      anterior?.parar?.();
+      delete meu.caixas.jogo;
+      const valido = () => atual() && meu.jogo === j;
+      const redesenhar = () => { if (valido() && telaAtual() === "jogos") atualizar(); };
+      try {
+        let d = (await fs.getDoc(jogoRef)).data();
+        if (!valido()) return;
+        if (!d) {
+          j.situacao = "vazio";
+          if (!meu.admin) { redesenhar(); return; }
+          j.montando = true;
+          redesenhar();
+          const novos = await sortearFilmes();
+          if (novos.length < 100) throw new Error("poucos filmes");
+          d = await fs.runTransaction(db, async (tr) => {
+            const pronto = (await tr.get(jogoRef)).data();
+            if (!pronto) tr.set(jogoRef, { inicio: dia, filmes: novos });
+            return pronto ?? { inicio: dia, filmes: novos };
+          });
+          if (!valido()) return;
+        }
+        Object.assign(j, { situacao: "pronto", inicio: d.inicio, filmes: d.filmes.map((f) => ({ tmdb: Number(f.tmdb), nome: String(f.nome), ano: String(f.ano), original: String(f.original ?? "") })) });
+      } catch { j.situacao = "erro"; redesenhar(); return; }
+      const negou = () => { j.faltaRegra = true; redesenhar(); };
+      const partes = [
+        fs.onSnapshot(partidaRef(dia), (d) => { j.partida = d.data() ?? partidaNova(); redesenhar(); }, negou),
+        fs.onSnapshot(pontosRef(usuario.uid), (d) => { j.resumo = d.data() ?? null; redesenhar(); }, negou),
+      ];
+      j.parar = () => partes.forEach((p) => p());
+      assinaturas.push(j.parar);
+      redesenhar();
+    }
+    // Os pontos de um amigo só chegam se ele me adicionou.
+    const seguidos = new Set();
+    function acompanharPontos(uid) {
+      if (seguidos.has(uid)) return;
+      seguidos.add(uid);
+      const usar = (r) => {
+        meu.pontos = { ...meu.pontos, [uid]: r };
+        if (atual() && telaAtual() === "jogos") atualizar();
+      };
+      assinaturas.push(fs.onSnapshot(pontosRef(uid), (d) => usar(d.data() ?? null), () => { seguidos.delete(uid); meu.pontos = { ...meu.pontos, [uid]: null }; }));
+    }
+    async function salvarPartida(depois, texto) {
+      const j = meu.jogo;
+      if (j.dia !== diaDoJogo()) { avisar("O dia virou: este é o filme novo.", true); atualizar(); return false; }
+      const lote = fs.writeBatch(db);
+      lote.set(partidaRef(j.dia), depois);
+      if (depois.fim) {
+        const a = j.resumo ?? { pontos: 0, jogos: 0, vitorias: 0, sequencia: 0, melhor: 0, dia: 0 };
+        const sequencia = !depois.acertou ? 0 : a.dia === j.dia - 1 ? a.sequencia + 1 : 1;
+        lote.set(pontosRef(usuario.uid), { pontos: a.pontos + pontosDe(depois), jogos: a.jogos + 1, vitorias: a.vitorias + (depois.acertou ? 1 : 0),
+          sequencia, melhor: Math.max(a.melhor, sequencia), dia: j.dia, tentativas: depois.acertou ? depois.chutes.length : 0 });
+      }
+      j.salvando = true;
+      const foi = await gravar(lote.commit(), texto, "Não foi possível salvar a tentativa.");
+      j.salvando = false;
+      return foi;
+    }
+
     acoes = {
+      abrirJogo,
+      acompanharPontos,
+      salvarPartida,
       decidir: (uid, status) => gravar(
         fs.updateDoc(fs.doc(db, "acessos", uid), { status }),
         `${meu.acessos[uid].nome} ${status === "aprovado" ? "já pode entrar no site" : "não tem acesso ao site"}`,
