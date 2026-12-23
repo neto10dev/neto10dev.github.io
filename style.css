@@ -14,6 +14,8 @@
   --verde: #1b7a43;
   --azul: #1f5fbf;
 }
+@font-face { font-family: "Big Shoulders"; font-weight: 800; font-display: swap; src: url("fontes/big-shoulders-800.woff2") format("woff2"); }
+@font-face { font-family: Figtree; font-weight: 400 800; font-display: swap; src: url("fontes/figtree.woff2") format("woff2"); }
 @property --pct { syntax: "<percentage>"; inherits: true; initial-value: 0%; }
 
 * { box-sizing: border-box; }
@@ -23,8 +25,15 @@ body {
   margin: 0;
   background: var(--fundo);
   color: var(--texto);
-  font: 1rem/1.5 "Segoe UI", system-ui, sans-serif;
+  font: 1rem/1.5 Figtree, system-ui, sans-serif;
 }
+/* A letra de letreiro: títulos, notas e placares */
+h1, h2, h3, .marca, .numeros strong, #resumo strong, .canhoto strong, .media, .contra, .nota-duelo strong, .nota-achado strong,
+.posicao, .lista-nome strong, .duelo-linha .duelo-link, .carimbo, .festa-texto strong, .bilhete > strong {
+  font-family: "Big Shoulders", Figtree, system-ui, sans-serif;
+  font-weight: 800;
+}
+h2 small { font-family: Figtree, system-ui, sans-serif; }
 .largura { width: 100%; max-width: 76rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2.5rem); }
 :focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
 
@@ -110,7 +119,7 @@ body {
 
 /* Entrada */
 #porta { padding-top: clamp(2rem, 12vh, 8rem); }
-#porta h1 { margin: 0 0 1rem; font-size: clamp(2.25rem, 8vw, 4rem); line-height: 1.05; letter-spacing: -0.03em; }
+#porta h1 { margin: 0 0 1rem; font-size: clamp(2.75rem, 10vw, 5rem); line-height: 1.05; }
 .botao {
   display: inline-flex;
   align-items: center;
@@ -148,11 +157,11 @@ body {
 
 /* Página de uma lista */
 main { padding-block: clamp(1.25rem, 3vw, 2.5rem) 3rem; }
-#titulo { margin: 0 0 1.25rem; line-height: 1.1; letter-spacing: -0.03em; overflow: hidden; }
+#titulo { margin: 0 0 1.25rem; line-height: 1.1; overflow: hidden; }
 #titulo span { display: block; width: max-content; white-space: nowrap; }
 
 #resumo { margin: 0 0 0.75rem; font-size: 1.125rem; }
-#resumo strong { color: var(--destaque); font-size: 1.75rem; }
+#resumo strong { color: var(--destaque); font-size: 2.25rem; line-height: 1.2; }
 #trilha { display: flex; gap: 3px; min-height: 1.25rem; }
 #trilha i { flex: 1; background: var(--vazio); border-radius: 2px; }
 #trilha i.visto { background: var(--verde); }
@@ -207,7 +216,8 @@ h2 {
   margin: 0;
   padding-bottom: 0.5rem;
   border-bottom: 2px solid var(--poltrona);
-  font-size: 1.375rem;
+  font-size: 1.75rem;
+  line-height: 1.2;
 }
 h2 small { color: var(--suave); font-size: 0.9375rem; font-weight: 400; }
 ol { list-style: none; margin: 0; padding: 0; }
@@ -234,10 +244,10 @@ ol { list-style: none; margin: 0; padding: 0; }
 .simples { grid-template-columns: 2.75rem 1fr 15rem; align-items: center; }
 .simples .poster { align-self: center; aspect-ratio: 1; font-size: 1.125rem; }
 .poster img { width: 100%; height: 100%; object-fit: cover; }
-.carimbo { position: absolute; right: 0.375rem; bottom: 0.625rem; padding: 0.125rem 0.5rem; color: #fff; font-size: 0.8125rem; font-weight: 700; line-height: 1.5; background: var(--verde); border: 2px solid #fff; border-radius: 4px; rotate: -8deg; }
+.carimbo { position: absolute; right: 0.375rem; bottom: 0.625rem; padding: 0.125rem 0.5rem; color: #fff; font-size: 1.125rem; line-height: 1.3; background: var(--verde); border: 2px solid #fff; border-radius: 4px; rotate: -8deg; }
 .pulado .poster img { filter: grayscale(0.8); opacity: 0.7; }
 .info { min-width: 0; overflow-wrap: anywhere; }
-h3 { margin: 0; font-size: 1.25rem; line-height: 1.25; text-wrap: balance; }
+h3 { margin: 0; font-size: 1.625rem; line-height: 1.25; text-wrap: balance; }
 .sinopse { max-width: 62ch; margin-top: 0.375rem; }
 .sinopse p { margin: 0; }
 .sinopse .motivo { margin-top: 0.25rem; color: var(--suave); font-size: 0.9375rem; }
@@ -294,8 +304,8 @@ footer { color: var(--suave); font-size: 0.875rem; }
 .cartao + .cartao { border-top: 1px solid var(--linha); }
 #perfil h2 { margin-top: 2rem; }
 .quem { min-width: 0; }
-.quem h1, .quem h3 { margin: 0; font-size: 1.75rem; line-height: 1.2; }
-.quem h3 { font-size: 1.25rem; }
+.quem h1, .quem h3 { margin: 0; font-size: 2.25rem; line-height: 1.2; }
+.quem h3 { font-size: 1.625rem; }
 .quem p { margin: 0.25rem 0 0; color: var(--suave); overflow-wrap: anywhere; }
 .quem .papel { color: var(--destaque); font-weight: 600; }
 .acoes-foto { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
@@ -318,7 +328,7 @@ footer { color: var(--suave); font-size: 0.875rem; }
 }
 #pendencia { margin: 0 0 1.25rem; padding: 0.75rem 1rem; background: var(--painel); border: 1px solid var(--destaque); border-radius: 6px; }
 #pendencia a { color: var(--destaque); font-weight: 600; }
-main h1:not(#titulo, .quem h1) { margin: 0; font-size: clamp(1.875rem, 6vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; }
+main h1:not(#titulo, .quem h1) { margin: 0; font-size: clamp(2.375rem, 7vw, 3.75rem); line-height: 1.1; }
 .topo-pagina { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
 .amigos { margin: 2rem 0; }
 .amigos > .nenhum { margin-top: 0.75rem; }
@@ -373,7 +383,7 @@ a.botao { text-decoration: none; }
 
 /* Perfil de um amigo */
 .visitado { display: flex; align-items: center; gap: 1.25rem; }
-.visitado .quem h1 { font-size: clamp(1.75rem, 6vw, 3rem); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.visitado .quem h1 { font-size: clamp(2.25rem, 7vw, 3.75rem); overflow-wrap: anywhere; }
 p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); border-radius: 6px; }
 
 /* Cabeçalho da lista */
@@ -392,7 +402,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 }
 .lista-link:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
 .lista-nome { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
-.lista-nome strong { min-width: 0; font-size: 1.125rem; line-height: 1.3; overflow-wrap: anywhere; }
+.lista-nome strong { min-width: 0; font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
 .lista-link small { color: var(--suave); font-size: 0.9375rem; }
 .leque { display: flex; margin-bottom: 0.25rem; }
 .leque .poster { flex: 0 1 5.5rem; min-width: 0; font-size: 1rem; border: 2px solid var(--fundo); transition: translate 0.2s; }
@@ -405,7 +415,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 
 /* Home */
 .numeros { display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 0.75rem 0 0; font-size: 1.125rem; }
-.numeros strong { font-size: 1.75rem; }
+.numeros strong { font-size: 2.25rem; line-height: 1.2; }
 .destaque {
   display: grid;
   grid-template-columns: 14rem 1fr;
@@ -418,7 +428,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
   border-radius: 8px;
 }
 .destaque .poster { background: var(--fundo); font-size: 2.5rem; }
-.destaque h2 { padding: 0; border: 0; font-size: clamp(1.5rem, 4vw, 2.5rem); line-height: 1.1; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.destaque h2 { padding: 0; border: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.1; overflow-wrap: anywhere; }
 .destaque .progresso { max-width: 24rem; margin-top: 0.5rem; }
 .destaque .trailer { margin: 0; min-height: 2.75rem; }
 .colunas { display: grid; grid-template-columns: 3fr 2fr; gap: 0 3rem; }
@@ -433,13 +443,13 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 /* Home: filme do dia */
 #home, #filme { padding-top: 0; }
 #home > .largura { padding-top: clamp(1.25rem, 3vw, 2.25rem); }
-main#home h1:not(#titulo) { font-size: 2rem; letter-spacing: -0.02em; }
+main#home h1:not(#titulo) { font-size: 2.5rem; }
 .cartaz { position: relative; display: grid; align-items: end; min-height: clamp(24rem, 62vh, 36rem); overflow: hidden; background: var(--painel); }
 .cartaz > * { grid-area: 1 / 1; }
 .cartaz > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
 .cartaz::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--fundo), rgb(14 9 10 / 0.72) 45%, transparent 90%), linear-gradient(to right, rgb(14 9 10 / 0.75), transparent 70%); }
 .cartaz > .largura { position: relative; z-index: 1; padding-block: 2rem 1.5rem; }
-.cartaz h2 { display: block; max-width: 18ch; padding: 0; border: 0; font-size: clamp(2.25rem, 7vw, 4.75rem); line-height: 1; letter-spacing: -0.035em; text-wrap: balance; overflow-wrap: anywhere; }
+.cartaz h2 { display: block; max-width: 18ch; padding: 0; border: 0; font-size: clamp(3.25rem, 10vw, 7rem); line-height: 1; text-wrap: balance; overflow-wrap: anywhere; }
 .cartaz p { margin: 0.625rem 0 0; }
 .cartaz .etiqueta { width: fit-content; margin: 0 0 0.75rem; padding: 0.25rem 0.75rem; color: #2b1213; font-weight: 700; background: var(--estrela); border-radius: 4px; }
 .resumo-cartaz { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 60ch; overflow: hidden; }
@@ -451,7 +461,7 @@ main#home h1:not(#titulo) { font-size: 2rem; letter-spacing: -0.02em; }
 .abertura:has(.painel-alta) { grid-template-columns: 1fr 17rem; }
 .noticias { margin-top: 2rem; }
 .topo-noticias { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.topo-noticias h2, .painel-alta h2 { margin: 0; padding: 0; border: 0; font-size: 1.375rem; }
+.topo-noticias h2, .painel-alta h2 { margin: 0; padding: 0; border: 0; }
 .setas { display: flex; gap: 0.5rem; }
 .seta { width: 2.75rem; height: 2.75rem; padding: 0 0 0.25rem; color: var(--texto); background: var(--painel); border: 1px solid var(--linha); border-radius: 50%; font: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer; }
 .pausa { padding: 0; font-size: 0.8125rem; }
@@ -482,7 +492,7 @@ main#home h1:not(#titulo) { font-size: 2rem; letter-spacing: -0.02em; }
 .em-alta { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; color: var(--texto); text-decoration: none; }
 .em-alta .quem { min-width: 0; }
 .em-alta strong { display: block; line-height: 1.25; overflow-wrap: anywhere; }
-.posicao { flex: none; width: 1.5rem; font-size: 1.125rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.posicao { flex: none; width: 1.5rem; font-size: 1.75rem; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) { .trilho { scroll-behavior: smooth; } }
 
 /* Criar e editar lista */
@@ -536,13 +546,13 @@ main#home h1:not(#titulo) { font-size: 2rem; letter-spacing: -0.02em; }
 .achado:hover > .quem > strong { text-decoration: underline; text-underline-offset: 0.2em; }
 .trecho { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-style: italic; }
 .nota-achado { flex: none; display: grid; justify-items: center; }
-.nota-achado strong { font-size: 1.25rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.nota-achado strong { font-size: 1.75rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .nota-achado .estrelas { --e: 0.8125rem; height: 1rem; }
 
 /* Página de um filme */
 .ficha { display: grid; grid-template-columns: 17rem 1fr; gap: 2rem; align-items: start; margin-top: 0.75rem; }
 .ficha .poster { font-size: 1rem; }
-.ficha h1 { font-size: clamp(1.75rem, 5vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.ficha h1 { font-size: clamp(2.25rem, 6vw, 4rem); line-height: 1.1; overflow-wrap: anywhere; }
 .ficha .sinopse-filme { max-width: 65ch; margin-top: 1rem; color: var(--texto); font-size: 1.0625rem; }
 #filme {
   --um: var(--painel);
@@ -559,7 +569,7 @@ main#home h1:not(#titulo) { font-size: 2rem; letter-spacing: -0.02em; }
 .pagina-filme { display: grid; grid-template-columns: 1fr 19rem; gap: 0 2.5rem; margin-top: 0.75rem; }
 .pagina-filme > * { min-width: 0; }
 .painel-filme { align-self: start; padding: 1.25rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
-.painel-filme h2 { padding: 0; border: 0; font-size: 1.25rem; }
+.painel-filme h2 { padding: 0; border: 0; font-size: 1.625rem; }
 .painel-filme dl { margin: 0.5rem 0 0; }
 .painel-filme dl > div { padding: 0.5rem 0; border-bottom: 1px solid var(--linha); }
 .painel-filme dt { color: var(--suave); font-size: 0.875rem; }
@@ -591,10 +601,10 @@ main#home h1:not(#titulo) { font-size: 2rem; letter-spacing: -0.02em; }
   mask-composite: intersect;
 }
 .canhoto { display: grid; place-content: center; justify-items: center; padding: 1.5rem 0.75rem; border-right: 2px dashed #b89f74; }
-.canhoto strong { font-size: 3.75rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.canhoto strong { font-size: 5rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .canhoto .estrelas { --e: 1.375rem; height: 1.75rem; margin-top: 0.25rem; }
 .bilhete { min-width: 0; padding: 1.5rem; }
-.bilhete > strong { color: #96101a; font-size: 1.125rem; overflow-wrap: anywhere; }
+.bilhete > strong { display: block; color: #96101a; font-size: 1.625rem; line-height: 1.2; overflow-wrap: anywhere; }
 .bilhete blockquote { margin-top: 0.5rem; }
 .bilhete p { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 1rem 0 0; color: #5d4238; font-size: 0.9375rem; }
 .bilhete .pessoa { font-weight: 700; text-decoration-color: currentColor; }
@@ -612,7 +622,7 @@ main .submenu { z-index: 5; }
 /* Duelo */
 .duelo-linha { position: relative; display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 0; border-bottom: 1px solid var(--linha); }
 .duelo-linha .avatar { flex: none; }
-.duelo-linha strong { font-size: 1.125rem; line-height: 1.3; overflow-wrap: anywhere; }
+.duelo-linha strong { font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
 .duelo-linha small { display: block; color: var(--suave); font-size: 0.9375rem; }
 .duelo-link { color: var(--texto); text-decoration: none; }
 .duelo-link::after { content: ""; position: absolute; inset: 0; }
@@ -625,9 +635,9 @@ main .submenu { z-index: 5; }
 .lado.outro { color: #2b1213; }
 .lado .avatar { width: 5.5rem; height: 5.5rem; font-size: 2.25rem; background: var(--fundo); border: 3px solid currentColor; }
 .lado .pessoa, .lado .pessoa:hover { color: inherit; text-decoration-color: currentColor; }
-.contra { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 5.5rem; height: 5.5rem; color: var(--texto); font-size: 2.25rem; font-weight: 800; letter-spacing: -0.05em; background: var(--fundo); border-radius: 50%; translate: -50% -50%; rotate: -8deg; }
+.contra { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 5.5rem; height: 5.5rem; color: var(--texto); font-size: 2.75rem; line-height: 1; background: var(--fundo); border-radius: 50%; translate: -50% -50%; rotate: -8deg; }
 .nome-lado { max-width: 100%; margin-top: 0.5rem; overflow-wrap: anywhere; }
-.media { font-size: 4rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.media { font-size: 5.25rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .lado small { font-size: 0.9375rem; }
 .veredito { max-width: 65ch; margin: 1rem 0 0; font-size: 1.125rem; }
 .interruptor { display: flex; align-items: center; gap: 0.75rem; width: fit-content; min-height: 2.75rem; margin-top: 1rem; cursor: pointer; }
@@ -677,7 +687,7 @@ main .submenu { z-index: 5; }
 .metade .poster { width: 100%; }
 .nome-filme { min-width: 0; margin: 0; font-size: 1.125rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .nota-duelo { display: grid; justify-items: center; width: 6.25rem; text-align: center; }
-.nota-duelo strong { font-size: 2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.nota-duelo strong { font-size: 2.5rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .nota-duelo .estrelas { --e: 1.125rem; height: 1.25rem; }
 .maior .nota-duelo strong { min-width: 3.25rem; margin-bottom: 0.125rem; padding: 0.125rem 0.5rem; color: #fff; text-align: center; background: var(--meu); border-radius: 6px; }
 .maior.outro .nota-duelo strong { color: #2b1213; background: var(--dele); }
@@ -687,7 +697,7 @@ main .submenu { z-index: 5; }
 /* Festa de lista completa */
 .festa { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; overflow: hidden; background: rgb(14 9 10 / 0.72); cursor: pointer; }
 .festa-texto { position: relative; z-index: 1; display: grid; gap: 0.25rem; max-width: calc(100vw - 2rem); padding: 1.75rem 2.25rem; color: #2b1213; text-align: center; overflow-wrap: anywhere; background: var(--papel); border-radius: 10px; }
-.festa-texto strong { color: #96101a; font-size: clamp(2rem, 9vw, 3.75rem); line-height: 1.05; letter-spacing: -0.03em; }
+.festa-texto strong { color: #96101a; font-size: clamp(2.75rem, 12vw, 5rem); line-height: 1.05; }
 .festa i { position: absolute; top: -2.5rem; width: 1.75rem; height: 1.5rem; background: radial-gradient(circle 0.5rem at 0.55rem 0.55rem, #fff8e4 95%, transparent), radial-gradient(circle 0.5rem at 1.2rem 0.55rem, #ffe9b0 95%, transparent), radial-gradient(circle 0.5rem at 0.875rem 0.95rem, #fff3cf 95%, transparent); animation: pipoca linear both; }
 @keyframes pipoca { to { translate: 1.5rem calc(100vh + 5rem); rotate: 540deg; } }
 .so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -741,7 +751,7 @@ main .submenu { z-index: 5; }
     border: 0;
     cursor: pointer;
   }
-  h3 { font-size: 1.125rem; }
+  h3 { font-size: 1.5rem; }
   .controles { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; }
   .controles .status { flex: 1 1 14rem; min-height: 2.75rem; }
   .linha-nota { flex: none; margin: 0; }
@@ -755,7 +765,7 @@ main .submenu { z-index: 5; }
   html { scroll-padding: 4rem 0 5rem; }
   body.dentro { padding-bottom: var(--barra); }
   #topo .largura { min-height: 3.25rem; }
-  .marca { display: block; padding: 0.625rem 0; color: var(--texto); font-size: 1.125rem; font-weight: 700; text-decoration: none; }
+  .marca { display: block; padding: 0.625rem 0; color: var(--texto); font-size: 1.625rem; line-height: 1.2; text-decoration: none; }
 
   #topo nav {
     position: fixed;
@@ -836,7 +846,7 @@ main .submenu { z-index: 5; }
   .cartao { grid-template-columns: 5rem 1fr; gap: 0 1rem; padding: 1rem 0 1.5rem; }
   .cartao > .avatar { grid-row: auto; width: 5rem; height: 5rem; font-size: 2.25rem; }
   .cartao > .quem { align-self: center; }
-  .quem h1 { font-size: 1.5rem; }
+  .quem h1 { font-size: 2rem; }
   .acoes-perfil { grid-column: 1 / -1; }
   .acoes-foto .botao { flex: 1 1 auto; justify-content: center; }
   .campo input { flex-basis: 9rem; max-width: none; }
@@ -844,7 +854,7 @@ main .submenu { z-index: 5; }
   .mais-opcoes { flex: 1 1 auto; }
   .mais-opcoes > summary { justify-content: center; }
   .mais-opcoes .submenu { left: 0; right: 0; min-width: 0; }
-  .media { font-size: 3rem; }
+  .media { font-size: 4rem; }
   .ficha { grid-template-columns: 7rem 1fr; gap: 0.25rem 1rem; }
   .ficha .quem { display: contents; }
   .ficha .poster { grid-row: 1 / 4; }
@@ -867,7 +877,7 @@ main .submenu { z-index: 5; }
   .cartaz { min-height: 27rem; }
   .lado { padding: 1.25rem 0.5rem; }
   .lado .avatar { width: 4rem; height: 4rem; font-size: 1.75rem; }
-  .contra { top: 3.25rem; width: 3.25rem; height: 3.25rem; font-size: 1.375rem; }
+  .contra { top: 3.25rem; width: 3.25rem; height: 3.25rem; font-size: 1.75rem; }
   blockquote { font-size: 1.125rem; }
   /* Em tela estreita a nota vai para baixo do nome, mantendo o espelho */
   .nomes { top: 3.25rem; }
@@ -881,7 +891,7 @@ main .submenu { z-index: 5; }
   .nome-filme { align-self: end; font-size: 0.875rem; }
   .metade > .nota-duelo { grid-row: 2; align-self: start; justify-items: start; width: auto; text-align: left; }
   .outro > .nota-duelo { justify-items: end; text-align: right; }
-  .nota-duelo strong { font-size: 1.375rem; }
+  .nota-duelo strong { font-size: 1.75rem; }
   .nota-duelo .estrelas { --e: 0.8125rem; height: 1rem; }
   .nota-duelo .sem-nota { font-size: 0.8125rem; }
   .destaque { grid-template-columns: 7rem 1fr; gap: 1rem; padding: 1rem; }

@@ -1523,6 +1523,9 @@ function mostrarLista() {
   ajustarTitulo(true);
 }
 
+// A medida depende da fonte: refaz quando ela termina de carregar.
+document.fonts.addEventListener("loadingdone", () => ajustarTitulo(true));
+
 // O título ocupa toda a largura: uma linha em telas largas, duas nas estreitas.
 let larguraTitulo = 0;
 function ajustarTitulo(forcar = false) {
