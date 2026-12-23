@@ -47,7 +47,8 @@ const vazio = () => ({
   tmdb: null,       // chave de leitura do TMDB; fica no Firebase, nunca neste código
   watchmode: null,  // chave do Watchmode, que dá os links diretos dos streamings; também só no Firebase
   streamings: {},   // links do Watchmode de cada filme aberto
-  pontos: {},       // pontos dos amigos no jogo
+  pontos: {},       // pontos dos amigos em cada jogo
+  cruzada: null,    // cruzada do dia: grade, letras e pontos
   jogo: null,       // jogo de adivinhar o filme: lista, partida de hoje, pontos e treino
   filmeDoDia: undefined, // sugestão do dia; null se a busca falhou
   emAlta: undefined, // filmes e séries do dia no TMDB; null se a busca falhou
@@ -2775,7 +2776,8 @@ const faltaParaAmanha = () => {
 setInterval(() => {
   const relogioJogo = $("#contagem");
   if (!relogioJogo) return;
-  if (estado.jogo && estado.jogo.dia !== diaDoJogo()) atualizar();
+  const aberto = rota().id === "cruzada" ? estado.cruzada : estado.jogo;
+  if (aberto && aberto.dia !== diaDoJogo()) atualizar();
   else relogioJogo.textContent = faltaParaAmanha();
 }, 1000);
 
@@ -2879,11 +2881,11 @@ function estatisticasDoJogo() {
   return secao;
 }
 
-function rankingDoJogo() {
-  const j = estado.jogo;
+// Serve aos dois jogos. `hoje` descreve o resultado do dia de uma pessoa.
+function tabelaRanking(colecao, j, terminei, hoje, seguidos) {
   const eu = estado.usuario.uid;
-  for (const uid of estado.recebi) acoes.acompanharPontos(uid);
-  const gente = [eu, ...estado.recebi].map((uid) => ({ uid, r: uid === eu ? j.resumo : estado.pontos[uid] }))
+  for (const uid of estado.recebi) acoes.acompanharPontos(colecao, uid);
+  const gente = [eu, ...estado.recebi].map((uid) => ({ uid, r: uid === eu ? j.resumo : estado.pontos[`${colecao}/${uid}`] }))
     .sort((a, b) => (b.r?.pontos ?? 0) - (a.r?.pontos ?? 0) || (b.r?.vitorias ?? 0) - (a.r?.vitorias ?? 0) || nomeDe(a.uid).localeCompare(nomeDe(b.uid)));
   const ol = criar("ol", "ranking");
   ol.append(...gente.map(({ uid, r }) => {
@@ -2891,11 +2893,10 @@ function rankingDoJogo() {
     const posicao = 1 + gente.filter((g) => (g.r?.pontos ?? 0) > pontos).length;
     const sequencia = sequenciaDe(r, j.dia);
     // O resultado de hoje dos outros só aparece depois da minha partida.
-    const hoje = r?.dia !== j.dia ? "ainda não terminou hoje" : !j.partida?.fim ? "já jogou hoje"
-      : r.tentativas ? `acertou hoje em ${r.tentativas}` : "não acertou hoje";
+    const doDia = r?.dia !== j.dia ? "ainda não terminou hoje" : !terminei ? "já jogou hoje" : hoje(r);
     return compor("li", uid === eu ? "amigo eu" : "amigo", criar("span", "posicao", String(posicao)), avatar(estado.perfis[uid] ?? meuPerfil()),
       compor("div", "quem", compor("strong", "", pessoa(uid, uid === eu ? "Você" : undefined)),
-        criar("small", "", [hoje, sequencia > 1 && `${sequencia} acertos seguidos`].filter(Boolean).join(" · "))),
+        criar("small", "", [doDia, sequencia > 1 && `${sequencia} ${seguidos}`].filter(Boolean).join(" · "))),
       compor("span", "pontos", criar("strong", "", String(pontos)), pontos === 1 ? " ponto" : " pontos"));
   }));
   const secao = compor("section", "amigos", criar("h2", "", "Ranking dos amigos"), ol);
@@ -2904,8 +2905,318 @@ function rankingDoJogo() {
   if (!estado.recebi.length) secao.append(elo("trailer", "Adicionar amigos", "#adicionar"));
   return secao;
 }
+const rankingDoJogo = () => tabelaRanking("jogos", estado.jogo, estado.jogo.partida?.fim,
+  (r) => (r.tentativas ? `acertou hoje em ${r.tentativas}` : "não acertou hoje"), "acertos seguidos");
+
+function escolhaDeJogo(ativo) {
+  const nav = criar("nav", "escolha-jogo");
+  nav.setAttribute("aria-label", "Jogos");
+  nav.append(...[["secreto", "Filme secreto", "#jogos"], ["cruzada", "Cruzada Meia Estrela", "#jogos/cruzada"]].map(([id, nome, href]) => {
+    const a = elo("", nome, href);
+    if (id === ativo) a.setAttribute("aria-current", "page");
+    return a;
+  }));
+  return nav;
+}
+
+/* ---------- Cruzada Meia Estrela ---------- */
+
+const PONTOS_CRUZADA = 10;
+const CUSTO_PALAVRA = 3;
+const pontosDaCruzada = (c) => Math.max(0, PONTOS_CRUZADA - c.reveladas - CUSTO_PALAVRA * c.palavrasReveladas);
+const tempoDe = (s) => (s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}min${String(s % 60).padStart(2, "0")}`
+  : `${Math.floor(s / 3600)}h${String(Math.floor(s / 60) % 60).padStart(2, "0")}`);
+
+// As grades são montadas e conferidas antes de publicar. O arquivo vem embaralhado para não entregar as respostas a quem o abrir.
+async function buscarCruzada(dia) {
+  const resposta = await fetch("cruzadas.json", { cache: "no-cache" });
+  if (!resposta.ok) throw new Error(`cruzadas ${resposta.status}`);
+  const texto = atob([...(await resposta.json()).dados].reverse().join(""));
+  const { inicio, pistas, grades } = JSON.parse(new TextDecoder().decode(Uint8Array.from(texto, (l) => l.charCodeAt(0))));
+  const passou = Math.max(0, dia - inicio);
+  const mapa = new Map();
+  const palavras = grades[passou % grades.length].map(([n, x, y, dir]) => {
+    const [certa, pista] = pistas[n];
+    const casas = [...certa].map((letra, i) => {
+      const [cx, cy] = dir === "h" ? [x + i, y] : [x, y + i];
+      const chave = `${cx},${cy}`;
+      if (!mapa.has(chave)) mapa.set(chave, { x: cx, y: cy, letra });
+      return mapa.get(chave);
+    });
+    return { dir, certa, pista, casas };
+  });
+  const casas = [...mapa.values()].sort((a, b) => a.y - b.y || a.x - b.x);
+  casas.forEach((casa, i) => { casa.i = i; });
+  let numero = 0;
+  for (const casa of casas) {
+    const comecam = palavras.filter((p) => p.casas[0] === casa);
+    if (!comecam.length) continue;
+    numero += 1;
+    casa.numero = numero;
+    for (const p of comecam) p.numero = numero;
+  }
+  palavras.sort((a, b) => a.dir.localeCompare(b.dir) || a.numero - b.numero);
+  return { numero: passou + 1, palavras, casas };
+}
+
+const palavraCerta = (c, p) => p.casas.every((k) => c.letras[k.i].toUpperCase() === k.letra);
+const palavraCheia = (c, p) => p.casas.every((k) => c.letras[k.i]);
+// Não muda mais: casa revelada (minúscula) ou de palavra já certa.
+const travada = (c, i) => /[a-z]/.test(c.letras[i]) || c.palavras.some((p) => p.casas.some((k) => k.i === i) && palavraCerta(c, p));
+const codigoDaCruzada = (c) => c.letras.map((l) => l || ".").join("");
+function guardarCruzada(c) {
+  guardarPreferencia(`cruzada-${estado.usuario.uid}`, JSON.stringify({ dia: c.dia, casas: codigoDaCruzada(c), letras: c.reveladas, palavras: c.palavrasReveladas, segundos: c.segundos }));
+}
+
+function escolherCasa(c, i, dir) {
+  const daqui = c.palavras.filter((p) => p.casas.some((k) => k.i === i));
+  if (!daqui.length) return;
+  c.casa = i;
+  c.palavra = daqui.find((p) => p.dir === (dir ?? c.palavra.dir)) ?? daqui[0];
+}
+function escolherPalavra(c, p) {
+  c.palavra = p;
+  c.casa = (p.casas.find((k) => !c.letras[k.i]) ?? p.casas.find((k) => !travada(c, k.i)) ?? p.casas[0]).i;
+}
+function andarPalavra(c, lado, soAbertas = false) {
+  const n = c.palavras.length;
+  const de = c.palavras.indexOf(c.palavra);
+  for (let k = 1; k <= n; k += 1) {
+    const p = c.palavras[(de + lado * k + n * k) % n];
+    if (!soAbertas || !palavraCerta(c, p)) { escolherPalavra(c, p); return; }
+  }
+}
+
+// Depois de qualquer letra nova: anima o que ficou certo, salva e termina se for a última.
+async function conferirCruzada(c, antes) {
+  const novas = c.palavras.filter((p) => palavraCerta(c, p) && !antes.has(p));
+  for (const p of novas) momentos[`cruzada-${c.palavras.indexOf(p)}`] = Date.now();
+  guardarCruzada(c);
+  const acabou = c.palavras.every((p) => palavraCerta(c, p));
+  if (novas.length && !acabou && palavraCerta(c, c.palavra)) andarPalavra(c, 1, true);
+  c.pintar();
+  if (acabou) await terminarCruzada(c);
+  else if (novas.length || c.ajudou) { c.ajudou = false; acoes.salvarCruzada(c); }
+}
+async function terminarCruzada(c) {
+  if (c.salvando || c.fim) return;
+  c.salvando = true;
+  const foi = await acoes.salvarCruzada(c, true);
+  c.salvando = false;
+  if (estado.cruzada !== c) return;
+  c.naoSalvou = !foi;
+  c.tela = null;
+  atualizar();
+  if (foi) { scrollTo({ top: 0 }); festejar(`${pontosDaCruzada(c)} ${pontosDaCruzada(c) === 1 ? "ponto" : "pontos"} em ${tempoDe(c.segundos)}`, "Cruzada completa!"); }
+}
+const certasDe = (c) => new Set(c.palavras.filter((p) => palavraCerta(c, p)));
+
+function digitarNaCruzada(c, letra) {
+  if (c.fim || c.salvando) return;
+  const antes = certasDe(c);
+  if (!travada(c, c.casa)) c.letras[c.casa] = letra;
+  const { casas } = c.palavra;
+  const resto = casas.slice(casas.findIndex((k) => k.i === c.casa) + 1);
+  c.casa = (resto.find((k) => !travada(c, k.i)) ?? casas.find((k) => k.i === c.casa)).i;
+  conferirCruzada(c, antes);
+}
+function apagarNaCruzada(c) {
+  if (c.fim || c.salvando) return;
+  const { casas } = c.palavra;
+  if (!c.letras[c.casa] || travada(c, c.casa)) {
+    const antes = casas.slice(0, casas.findIndex((k) => k.i === c.casa)).reverse().find((k) => !travada(c, k.i));
+    if (antes) c.casa = antes.i;
+  }
+  if (!travada(c, c.casa)) c.letras[c.casa] = "";
+  guardarCruzada(c);
+  c.pintar();
+}
+function ajudarNaCruzada(c, inteira) {
+  if (c.fim || c.salvando) return;
+  const antes = certasDe(c);
+  const abertas = inteira ? c.palavra.casas.filter((k) => c.letras[k.i].toUpperCase() !== k.letra)
+    : c.casas.filter((k) => k.i === c.casa && c.letras[k.i].toUpperCase() !== k.letra);
+  if (!abertas.length) { avisar(inteira ? "Esta palavra já está certa." : "Esta letra já está certa.", true); return; }
+  for (const k of abertas) c.letras[k.i] = k.letra.toLowerCase();
+  if (inteira) c.palavrasReveladas += 1; else c.reveladas += 1;
+  c.ajudou = true;
+  conferirCruzada(c, antes);
+}
+
+document.addEventListener("keydown", (e) => {
+  const c = estado.cruzada;
+  if (!c?.tela?.isConnected || c.fim || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, textarea, select")) return;
+  const letra = e.key.length === 1 ? semAcento(e.key).toUpperCase() : "";
+  const passo = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (/^[A-Z]$/.test(letra)) digitarNaCruzada(c, letra);
+  else if (e.key === "Backspace") apagarNaCruzada(c);
+  else if (passo) {
+    const aqui = c.casas[c.casa];
+    const la = c.casas.find((k) => k.x === aqui.x + passo[0] && k.y === aqui.y + passo[1]);
+    if (la) escolherCasa(c, la.i, passo[0] ? "h" : "v");
+    c.pintar();
+  } else return;
+  e.preventDefault();
+});
+setInterval(() => {
+  const c = estado.cruzada;
+  if (!c?.tela?.isConnected || c.fim || c.salvando || document.hidden) return;
+  if (c.dia !== diaDoJogo()) { avisar("O dia virou: esta é a cruzada nova.", true); atualizar(); return; }
+  c.segundos = Math.min(86400, c.segundos + 1);
+  c.marcarTempo();
+  if (c.segundos % 10 === 0) guardarCruzada(c);
+}, 1000);
+
+const nomeDaDirecao = { h: "horizontal", v: "vertical" };
+function telaDaCruzada(c) {
+  const grade = criar("div", "grade-cruzada");
+  grade.style.setProperty("--colunas", Math.max(...c.casas.map((k) => k.x)) + 1);
+  const botoes = c.casas.map((k) => {
+    const b = acionar("casa", undefined, () => {
+      if (c.casa === k.i) escolherCasa(c, k.i, c.palavra.dir === "h" ? "v" : "h"); else escolherCasa(c, k.i);
+      c.pintar();
+    });
+    b.style.gridColumn = k.x + 1;
+    b.style.gridRow = k.y + 1;
+    b.dataset.chave = `casa-${k.i}`;
+    b.append(...(k.numero ? [criar("small", "", String(k.numero))] : []), criar("span"));
+    grade.append(b);
+    return b;
+  });
+  const placar = criar("p", "placar-cruzada");
+  const vale = criar("strong");
+  const relogioCruzada = criar("strong");
+  const feitas = criar("strong");
+  placar.append(compor("span", "", vale, " pontos", criar("span", "so-largo", c.fim ? " hoje" : " em jogo")), compor("span", "", relogioCruzada, criar("span", "so-largo", " de tempo")), compor("span", "", feitas, " palavras"));
+
+  const texto = criar("p", "pista-atual");
+  texto.setAttribute("aria-live", "polite");
+  const mudar = (lado) => () => { andarPalavra(c, lado); c.pintar(); };
+  const voltar = acionar("seta", "‹", mudar(-1));
+  const avancar = acionar("seta", "›", mudar(1));
+  voltar.setAttribute("aria-label", "Pista anterior");
+  avancar.setAttribute("aria-label", "Próxima pista");
+  const teclado = criar("div", "teclado");
+  for (const linha of ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM⌫"]) {
+    teclado.append(compor("div", "", ...[...linha].map((l) => {
+      const tecla = acionar(l === "⌫" ? "tecla larga" : "tecla", l, () => (l === "⌫" ? apagarNaCruzada(c) : digitarNaCruzada(c, l)));
+      if (l === "⌫") tecla.setAttribute("aria-label", "Apagar letra");
+      return tecla;
+    })));
+  }
+  const painel = compor("div", "painel-cruzada", compor("div", "barra-pista", voltar, texto, avancar), teclado);
+  const ajudas = compor("div", "acoes-foto", acionar("botao secundario", "Revelar letra (−1 ponto)", () => ajudarNaCruzada(c, false)),
+    acionar("botao secundario", `Revelar palavra (−${CUSTO_PALAVRA} pontos)`, () => ajudarNaCruzada(c, true)));
+
+  const itens = new Map();
+  const listas = compor("div", "pistas-cruzada", ...["h", "v"].map((dir) => {
+    const ul = criar("ul");
+    ul.append(...c.palavras.filter((p) => p.dir === dir).map((p) => {
+      const b = acionar("pista-cruzada", undefined, () => {
+        escolherPalavra(c, p);
+        c.pintar();
+        grade.scrollIntoView({ block: "nearest", behavior: semMovimento() ? "instant" : "smooth" });
+      });
+      b.append(criar("strong", "", String(p.numero)), compor("span", "", p.pista, criar("small", "", c.fim ? p.certa : `${p.certa.length} letras`)));
+      b.disabled = c.fim;
+      itens.set(p, b);
+      return compor("li", "", b);
+    }));
+    return compor("section", "", criar("h3", "", dir === "h" ? "Horizontais" : "Verticais"), ul);
+  }));
+
+  // Em tela baixa, a casa escolhida não pode ficar atrás do teclado nem do menu.
+  let mostrada = c.casa;
+  const acompanhar = () => {
+    const casa = botoes[c.casa].getBoundingClientRect();
+    // O cabeçalho cresce quando há avisos: mede o que está preso no topo agora.
+    const teto = 8 + Math.max(0, ...[...document.elementsFromPoint(innerWidth / 2, 1)].map((el) => (getComputedStyle(el).position === "sticky" || getComputedStyle(el).position === "fixed" ? el.getBoundingClientRect().bottom : 0)));
+    // Conta com o teclado já preso embaixo, mesmo que a página ainda não tenha rolado até lá.
+    const estilo = getComputedStyle(painel);
+    const piso = innerHeight - 8 - (estilo.position === "sticky" ? parseFloat(estilo.bottom) + painel.offsetHeight : 0);
+    const mover = casa.bottom > piso ? casa.bottom - piso : casa.top < teto ? casa.top - teto : 0;
+    if (mover) scrollBy({ top: mover, behavior: "instant" });
+  };
+  c.marcarTempo = () => { relogioCruzada.textContent = tempoDe(c.segundos); };
+  c.pintar = () => {
+    c.casas.forEach((k, i) => {
+      const letra = c.letras[i];
+      const suas = c.palavras.filter((p) => p.casas.includes(k));
+      const certa = suas.some((p) => palavraCerta(c, p));
+      const b = botoes[i];
+      b.lastChild.textContent = letra.toUpperCase();
+      b.className = ["casa", certa && "certa", !certa && letra && suas.some((p) => palavraCheia(c, p)) && "duvida", /[a-z]/.test(letra) && "revelada",
+        !c.fim && c.palavra.casas.includes(k) && "na-palavra", !c.fim && c.casa === i && "atual"].filter(Boolean).join(" ");
+      b.tabIndex = c.casa === i ? 0 : -1;
+      b.setAttribute("aria-label", `Linha ${k.y + 1}, coluna ${k.x + 1}: ${letra ? letra.toUpperCase() : "vazia"}${certa ? ", certa" : ""}`);
+      for (const p of suas) animar(b, `cruzada-${c.palavras.indexOf(p)}`, 700, [{ scale: 1 }, { scale: 1.18, offset: 0.35 }, { scale: 1 }]);
+    });
+    for (const [p, b] of itens) {
+      b.classList.toggle("feita", palavraCerta(c, p));
+      b.classList.toggle("atual", !c.fim && p === c.palavra);
+    }
+    const p = c.palavra;
+    texto.replaceChildren(criar("small", "", `${p.numero} ${nomeDaDirecao[p.dir]} · ${p.certa.length} letras`), p.pista);
+    vale.textContent = String(pontosDaCruzada(c));
+    feitas.textContent = `${c.palavras.filter((q) => palavraCerta(c, q)).length} de ${c.palavras.length}`;
+    c.marcarTempo();
+    if (c.casa !== mostrada && grade.isConnected && !c.fim) acompanhar();
+    mostrada = c.casa;
+  };
+  c.pintar();
+  return compor("div", c.fim ? "cruzada pronta" : "cruzada", placar,
+    compor("div", "mesa-cruzada", compor("div", "palco-cruzada", grade, ...(c.fim ? [] : [painel])),
+      compor("div", "lado-cruzada", ...(c.fim ? [] : [ajudas]), listas)));
+}
+
+function textoDaCruzada(c) {
+  const ajuda = [c.reveladas && `${c.reveladas} ${c.reveladas === 1 ? "letra revelada" : "letras reveladas"}`,
+    c.palavrasReveladas && `${c.palavrasReveladas} ${c.palavrasReveladas === 1 ? "palavra revelada" : "palavras reveladas"}`].filter(Boolean).join(" e ");
+  const pontos = pontosDaCruzada(c);
+  return `Cruzada Meia Estrela nº ${c.numero}\n${"🟩".repeat(pontos)}${"⬛".repeat(PONTOS_CRUZADA - pontos)}\n${pontos}/${PONTOS_CRUZADA} pontos em ${tempoDe(c.segundos)}\n${ajuda ? `💡 ${ajuda}` : "⭐ Sem ajuda"}\n\nhttps://neto10dev.github.io/#jogos/cruzada`;
+}
+
+function mostrarCruzada() {
+  acoes.abrirCruzada();
+  const c = estado.cruzada;
+  const topo = compor("div", "topo-jogo", escolhaDeJogo("cruzada"), compor("h1", "", "Cruzada Meia Estrela ", criar("small", "", "beta")),
+    criar("p", "", `Uma cruzada de filmes e séries por dia, igual para todos. Vale ${PONTOS_CRUZADA} pontos. Escreva sem espaços nem acentos.`));
+  const dizer = (...partes) => $("#jogos").replaceChildren(topo, ...partes);
+  if (c.situacao === "carregando") { dizer(criar("p", "nenhum", "Carregando a cruzada…")); return; }
+  if (c.situacao === "erro") {
+    dizer(criar("p", "nenhum", "Não foi possível carregar a cruzada."), acionar("botao", "Tentar de novo", () => { estado.cruzada = null; atualizar(); }));
+    return;
+  }
+  if (c.situacao === "regra") {
+    dizer(criar("p", "nenhum", estado.admin ? "Falta publicar as regras novas no Firebase para a cruzada funcionar." : "A cruzada ainda está sendo ativada. Volte daqui a pouco."));
+    return;
+  }
+  c.tela ??= telaDaCruzada(c);
+  const partes = [c.tela];
+  if (c.fim) {
+    const relogioJogo = criar("strong", "", faltaParaAmanha());
+    relogioJogo.id = "contagem";
+    const pontos = pontosDaCruzada(c);
+    partes.unshift(compor("div", "fim-jogo quem", criar("p", "papel", `Cruzada nº ${c.numero} completa`),
+      criar("h2", "", `${pontos} ${pontos === 1 ? "ponto" : "pontos"} em ${tempoDe(c.segundos)}`), compor("p", "", "Próxima cruzada em ", relogioJogo),
+      compor("div", "acoes-foto", acionar("botao", "Compartilhar resultado", () => compartilhar(textoDaCruzada(c))))));
+  } else if (c.naoSalvou) {
+    partes.unshift(compor("div", "fim-jogo", criar("p", "nenhum", "A cruzada está completa, mas o resultado ainda não foi salvo."), acionar("botao", "Salvar resultado", () => terminarCruzada(c))));
+  }
+  const r = c.resumo;
+  const numeros = criar("p", "numeros");
+  if (r) {
+    numeros.append(...[contar(r.pontos, "ponto", "pontos"), contar(r.jogos, "cruzada", "cruzadas"), contar(sequenciaDe(r, c.dia), "dia seguido", "dias seguidos"),
+      [criar("strong", "", String(r.melhor)), " na melhor sequência"], [criar("strong", "", (r.pontos / r.jogos).toLocaleString("pt-BR", { maximumFractionDigits: 1 })), " pontos em média"]]
+      .map((x) => compor("span", "", ...x)));
+  }
+  partes.push(compor("div", "colunas", tabelaRanking("cruzadas", c, c.fim, (q) => `fez ${q.hoje} ${q.hoje === 1 ? "ponto" : "pontos"} hoje em ${tempoDe(q.segundos)}`, "dias seguidos"),
+    compor("section", "amigos", criar("h2", "", "Suas estatísticas"), r ? numeros : criar("p", "nenhum", "Complete a cruzada de hoje para começar a sua sequência."))));
+  dizer(...partes);
+}
 
 function mostrarJogos() {
+  if (rota().id === "cruzada") { mostrarCruzada(); return; }
   const tela = $("#jogos");
   const treino = rota().id === "treino";
   if (estado.tmdb) acoes.abrirJogo();
@@ -2916,7 +3227,7 @@ function mostrarJogos() {
     if (ativa) a.setAttribute("aria-current", "page");
     return a;
   }));
-  const topo = compor("div", "topo-jogo", compor("h1", "", "Filme secreto ", criar("small", "", "beta")),
+  const topo = compor("div", "topo-jogo", escolhaDeJogo("secreto"), compor("h1", "", "Filme secreto ", criar("small", "", "beta")),
     criar("p", "", treino ? "Jogue quantas vezes quiser. O treino não vale pontos nem mexe na sua sequência."
       : `Um filme por dia, igual para todos. Acertar de primeira vale ${TENTATIVAS} pontos, e cada tentativa a mais tira um.`), abas);
   const j = estado.jogo;
@@ -3480,15 +3791,63 @@ async function iniciar() {
     }
     // Os pontos de um amigo só chegam se ele me adicionou.
     const seguidos = new Set();
-    function acompanharPontos(uid) {
-      if (seguidos.has(uid)) return;
-      seguidos.add(uid);
+    function acompanharPontos(colecao, uid) {
+      const chave = `${colecao}/${uid}`;
+      if (seguidos.has(chave)) return;
+      seguidos.add(chave);
       const usar = (r) => {
-        meu.pontos = { ...meu.pontos, [uid]: r };
+        meu.pontos = { ...meu.pontos, [chave]: r };
         if (atual() && telaAtual() === "jogos") atualizar();
       };
-      assinaturas.push(fs.onSnapshot(pontosRef(uid), (d) => usar(d.data() ?? null), () => { seguidos.delete(uid); meu.pontos = { ...meu.pontos, [uid]: null }; }));
+      assinaturas.push(fs.onSnapshot(fs.doc(db, colecao, uid), (d) => usar(d.data() ?? null), () => { seguidos.delete(chave); meu.pontos = { ...meu.pontos, [chave]: null }; }));
     }
+
+    // Cruzada do dia. As letras vão para o Firebase a cada palavra pronta ou ajuda; entre uma e outra, ficam no aparelho.
+    const cruzadaRef = (dia) => fs.doc(db, "cruzadas", usuario.uid, "partidas", String(dia));
+    async function abrirCruzada() {
+      const dia = diaDoJogo();
+      if (meu.cruzada?.dia === dia) return;
+      const c = meu.cruzada = { situacao: "carregando", dia, reveladas: 0, palavrasReveladas: 0, segundos: 0, fim: false, resumo: null, tela: null };
+      try {
+        const [grade, partida, resumo] = await Promise.all([buscarCruzada(dia), fs.getDoc(cruzadaRef(dia)), fs.getDoc(fs.doc(db, "cruzadas", usuario.uid))]);
+        Object.assign(c, grade, { resumo: resumo.data() ?? null });
+        let salvo = partida.data();
+        try {
+          const aqui = JSON.parse(lerPreferencia(`cruzada-${usuario.uid}`));
+          const adiante = !salvo || (!salvo.fim && ["letras", "palavras", "segundos"].every((k) => aqui[k] >= salvo[k]));
+          if (aqui?.dia === dia && adiante && /^[A-Za-z.]+$/.test(aqui.casas)) salvo = aqui;
+        } catch { /* nada guardado neste aparelho */ }
+        const casas = salvo?.casas.length === c.casas.length ? salvo.casas : ".".repeat(c.casas.length);
+        c.letras = [...casas].map((l) => (l === "." ? "" : l));
+        if (salvo) Object.assign(c, { reveladas: salvo.letras, palavrasReveladas: salvo.palavras, segundos: salvo.segundos, fim: Boolean(salvo.fim) });
+        c.naoSalvou = !c.fim && c.palavras.every((p) => palavraCerta(c, p));
+        escolherPalavra(c, c.palavras.find((p) => !palavraCerta(c, p)) ?? c.palavras[0]);
+        c.situacao = "pronta";
+      } catch (erro) { c.situacao = erro.code === "permission-denied" ? "regra" : "erro"; }
+      if (atual() && meu.cruzada === c && telaAtual() === "jogos") atualizar();
+    }
+    let fila = Promise.resolve();
+    function salvarCruzada(c, fim = false) {
+      const partida = { casas: codigoDaCruzada(c), letras: c.reveladas, palavras: c.palavrasReveladas, segundos: c.segundos, fim };
+      const lote = fs.writeBatch(db);
+      lote.set(cruzadaRef(c.dia), partida);
+      if (!fim) {
+        fila = fila.then(() => lote.commit()).catch((erro) => {
+          if (erro.code !== "permission-denied" || !atual() || meu.cruzada !== c || c.fim) return;
+          // Outro aparelho foi mais longe nesta cruzada: vale o que está salvo.
+          meu.cruzada = null;
+          if (telaAtual() === "jogos") { avisar("Esta cruzada avançou em outro aparelho. Carreguei a versão mais recente.", true); atualizar(); }
+        });
+        return fila;
+      }
+      const a = c.resumo ?? { pontos: 0, jogos: 0, sequencia: 0, melhor: 0, dia: 0 };
+      const hoje = pontosDaCruzada(c);
+      const sequencia = a.dia === c.dia - 1 ? a.sequencia + 1 : 1;
+      const resumo = { pontos: a.pontos + hoje, jogos: a.jogos + 1, sequencia, melhor: Math.max(a.melhor, sequencia), dia: c.dia, hoje, segundos: c.segundos };
+      lote.set(fs.doc(db, "cruzadas", usuario.uid), resumo);
+      return gravar(fila.then(() => lote.commit()).then(() => { Object.assign(c, { fim: true, resumo }); }), "", "Não foi possível salvar o resultado.");
+    }
+
     async function salvarPartida(depois, texto) {
       const j = meu.jogo;
       if (j.dia !== diaDoJogo()) { avisar("O dia virou: este é o filme novo.", true); atualizar(); return false; }
@@ -3508,6 +3867,8 @@ async function iniciar() {
 
     acoes = {
       abrirJogo,
+      abrirCruzada,
+      salvarCruzada,
       acompanharPontos,
       salvarPartida,
       decidir: (uid, status) => gravar(
