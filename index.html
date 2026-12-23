@@ -5,17 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1b1214">
   <meta name="robots" content="noindex">
-  <title>Área restrita</title>
+  <title>Meia Estrela</title>
   <link rel="preload" href="fontes/big-shoulders-800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/figtree.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=e02754d5">
-  <script type="module" src="site.js?v=7fada2b1"></script>
+  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+  <link rel="icon" href="icones/icone-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-title" content="Meia Estrela">
+  <link rel="stylesheet" href="style.css?v=35df465e">
+  <script type="module" src="site.js?v=98e3d92b"></script>
 </head>
 <body>
   <header id="topo" hidden>
     <div class="largura">
-      <a href="#home" class="marca">Maratona</a>
+      <a href="#home" class="marca" aria-label="Meia Estrela, ir para a Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12.00 0.87L15.40 8.50L23.70 9.37L17.50 14.96L19.23 23.13L12.00 18.96L4.77 23.13L6.50 14.96L0.30 9.37L8.60 8.50ZM12.00 5.30L14.17 10.18L19.49 10.74L15.52 14.32L16.63 19.54L12.00 16.87Z"/></svg><span>Meia Estrela</span></a>
       <nav aria-label="Principal">
         <a href="#home" data-tela="home">Home</a>
         <details class="menu">
@@ -57,6 +61,7 @@
   </header>
 
   <section id="porta" class="largura">
+    <p class="marca"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12.00 0.87L15.40 8.50L23.70 9.37L17.50 14.96L19.23 23.13L12.00 18.96L4.77 23.13L6.50 14.96L0.30 9.37L8.60 8.50ZM12.00 5.30L14.17 10.18L19.49 10.74L15.52 14.32L16.63 19.54L12.00 16.87Z"/></svg><span>Meia Estrela</span></p>
     <h1 id="porta-titulo">Área restrita</h1>
     <p id="porta-texto"></p>
     <button type="button" class="botao" id="entrar" hidden>Entrar com Google</button>

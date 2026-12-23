@@ -2090,7 +2090,7 @@ function mostrarChegada() {
   const acessos = estado.admin ? pedidos("pendente") : [];
   const convites = pendentes("para");
   const total = acessos.length + convites.length;
-  if (total) document.title = `(${total}) ${document.title}`;
+  document.title = `${total ? `(${total}) ` : ""}${document.title} · Meia Estrela`;
   for (const [id, n] of [["quantos-convites", convites.length], ["quantos-comunidade", convites.length]]) {
     $(`#${id}`).hidden = !n;
     $(`#${id}`).textContent = n;
@@ -2238,7 +2238,7 @@ function mostrarTela() {
     if (el.dataset.tela === ativo) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   }
-  document.title = dentro ? TELAS[tela][0] : "Área restrita";
+  document.title = dentro ? TELAS[tela][0] : "Meia Estrela";
   return dentro;
 }
 
