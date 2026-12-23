@@ -285,7 +285,40 @@ footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
 .acoes-foto input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .acoes-foto label:focus-within { outline: 2px solid var(--destaque); outline-offset: 2px; }
 
+.campo { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.campo input {
+  flex: 1 1 11rem;
+  min-width: 0;
+  max-width: 20rem;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.75rem;
+  font: inherit;
+  color: var(--texto);
+  background: var(--painel);
+  border: 1px solid var(--suave);
+  border-radius: 6px;
+}
+.amigos h3 { margin-top: 1.5rem; }
+.amigos .nenhum { max-width: 60ch; margin: 0.25rem 0 0; }
+.amigos ul { list-style: none; margin: 0; padding: 0; }
+.amigo {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--linha);
+}
+.amigo .avatar { flex: none; }
+.amigo strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+a.botao { text-decoration: none; }
+
+/* Lista de um amigo */
+#visitado { display: flex; align-items: center; gap: 1.25rem; margin-bottom: 1.5rem; }
+#visitado .quem h1 { font-size: clamp(1.75rem, 6vw, 3rem); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); border-radius: 6px; }
+
 @media (max-width: 52rem) {
+  #visitado .avatar { width: 5rem; height: 5rem; font-size: 2.25rem; }
   .filme { grid-template-columns: 5.5rem 1fr; gap: 0.75rem 1rem; }
   .controles { grid-column: 1 / -1; }
   h3 { font-size: 1.125rem; }

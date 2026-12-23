@@ -19,10 +19,15 @@ const FILTROS = {
   pulados: (f) => f.status === "pulado",
 };
 const NOTAS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+const NOME_VALIDO = /^[A-Za-z0-9]+([ ._-][A-Za-z0-9]+)*$/;
 const $ = (seletor) => document.querySelector(seletor);
 
 const vazio = () => ({
   usuario: null, admin: false, pagina: null, edicoes: null, posteres: {}, perfis: {}, abertas: new Set(),
+  dei: [],          // quem pode ver a minha lista
+  recebi: [],       // de quem eu posso ver a lista
+  visita: null,     // { uid, edicoes } quando estou na lista de um amigo
+  rascunho: { nome: null, amigo: "" },
 });
 let estado = vazio();
 let acoes = {};      // gravações no Firestore, definidas após o login
@@ -42,6 +47,20 @@ function avisar(texto, some = false) {
   if (some) relogio = setTimeout(() => { $("#aviso").textContent = ""; }, 4000);
 }
 
+class Aviso extends Error {}      // mensagem que pode ser mostrada como está
+
+const semAcento = (texto) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function limparNome(texto) {
+  const nome = semAcento(texto).replace(/[^A-Za-z0-9 ._-]/g, "").replace(/([ ._-])[ ._-]+/g, "$1")
+    .replace(/^[ ._-]+/, "").slice(0, 30).replace(/[ ._-]+$/, "");
+  return nome.length < 2 ? "Perfil" : nome;
+}
+function porId(docs) {
+  const itens = {};
+  docs.forEach((d) => { itens[d.id] = d.data(); });
+  return itens;
+}
+
 const formatar = (nota) => nota.toLocaleString("pt-BR");
 
 /* ---------- Home ---------- */
@@ -49,12 +68,21 @@ const formatar = (nota) => nota.toLocaleString("pt-BR");
 function editorNota(f) {
   const linha = criar("div", "linha-nota");
   const grupo = criar("div", "notas");
-  grupo.setAttribute("role", "group");
-  grupo.setAttribute("aria-label", `Nota para ${f.filme}`);
   const estrelas = criar("span", "estrelas", "★★★★★");
   estrelas.style.setProperty("--pct", `${(f.notaDela ?? 0) * 20}%`);
-  estrelas.setAttribute("aria-hidden", "true");
+  const valor = criar("span", "valor", f.notaDela == null ? "" : formatar(f.notaDela));
   grupo.append(estrelas);
+  linha.append(grupo, valor);
+  if (estado.visita) {
+    grupo.setAttribute("role", "img");
+    grupo.setAttribute("aria-label",
+      f.notaDela == null ? "Sem nota" : `${formatar(f.notaDela)} de 5 estrelas`);
+    valor.setAttribute("aria-hidden", "true");
+    return linha;
+  }
+  grupo.setAttribute("role", "group");
+  grupo.setAttribute("aria-label", `Nota para ${f.filme}`);
+  estrelas.setAttribute("aria-hidden", "true");
   for (const n of NOTAS) {
     // Metade esquerda da estrela = meia; metade direita = inteira. A primeira vale sempre 1.
     const botao = criar("button");
@@ -69,11 +97,11 @@ function editorNota(f) {
     botao.onclick = () => acoes.salvarFilme(f, "visto", n === f.notaDela ? null : n);
     grupo.append(botao);
   }
-  linha.append(grupo, criar("span", "valor", f.notaDela == null ? "" : formatar(f.notaDela)));
   return linha;
 }
 
 function editorStatus(f) {
+  if (estado.visita) return criar("p", `status ${f.status}`, ROTULOS[f.status]);
   const select = criar("select", `status ${f.status}`);
   select.dataset.chave = `${f.numero}-status`;
   select.setAttribute("aria-label", `Status de ${f.filme}`);
@@ -251,6 +279,7 @@ function cartaoPerfil(uid, perfil, meu) {
   const cartao = criar("section", "cartao");
   const dados = criar("div", "quem");
   dados.append(criar(meu ? "h1" : "h3", "", perfil.nome), criar("p", "", perfil.email));
+  if (meu) dados.append(criar("p", "", `Seu ID de amigo: ${perfil.nome}`));
   if (meu && estado.admin) dados.append(criar("p", "papel", "Administrador"));
 
   const acoesFoto = criar("div", "acoes-foto");
@@ -284,9 +313,75 @@ function cartaoPerfil(uid, perfil, meu) {
     acoesFoto.append(remover);
   }
   dados.append(acoesFoto);
+  if (meu) {
+    dados.append(formulario("nome", "Trocar nome", "Novo nome", estado.rascunho.nome ?? perfil.nome,
+      (texto) => acoes.trocarNome(texto)));
+  }
   cartao.append(avatar(perfil, "grande"), dados);
   return cartao;
 }
+
+function formulario(chave, rotulo, descricao, valor, enviar) {
+  const form = criar("form", "campo");
+  const entrada = criar("input");
+  entrada.type = "text";
+  entrada.maxLength = 30;
+  entrada.required = true;
+  entrada.autocomplete = "off";
+  entrada.autocapitalize = "off";
+  entrada.spellcheck = false;
+  entrada.value = valor;
+  entrada.dataset.chave = `campo-${chave}`;
+  entrada.setAttribute("aria-label", descricao);
+  entrada.placeholder = descricao;
+  // Guarda o que foi digitado: a tela é refeita quando chegam dados novos.
+  entrada.oninput = () => { estado.rascunho[chave] = entrada.value; };
+  const botao = criar("button", "botao secundario", rotulo);
+  form.append(entrada, botao);
+  form.onsubmit = (e) => { e.preventDefault(); enviar(entrada.value.trim()); };
+  return form;
+}
+
+function linhaAmigo(uid, acao) {
+  const li = criar("li", "amigo");
+  li.append(avatar(estado.perfis[uid]), criar("strong", "", nomeDe(uid)), acao);
+  return li;
+}
+
+function secaoAmigos() {
+  const secao = criar("section", "amigos");
+  secao.append(criar("h2", "", "Amigos"), criar("h3", "", "Quem pode ver a sua lista"),
+    criar("p", "nenhum", "Adicione pelo ID de amigo. A pessoa passa a ver os seus filmes e notas, sem poder mudar nada."));
+  const dei = criar("ul");
+  dei.append(...estado.dei.map((uid) => {
+    const botao = criar("button", "botao secundario", "Remover");
+    botao.type = "button";
+    botao.setAttribute("aria-label", `Remover ${nomeDe(uid)}`);
+    botao.onclick = () => {
+      if (confirm(`${nomeDe(uid)} não poderá mais ver a sua lista. Remover?`)) acoes.removerAmigo(uid);
+    };
+    return linhaAmigo(uid, botao);
+  }));
+  secao.append(dei, formulario("amigo", "Adicionar", "ID de amigo", estado.rascunho.amigo,
+    (texto) => acoes.adicionarAmigo(texto)));
+
+  secao.append(criar("h3", "", "Listas que você pode visitar"));
+  if (estado.recebi.length) {
+    const recebi = criar("ul");
+    recebi.append(...estado.recebi.map((uid) => {
+      const link = criar("a", "botao", "Visitar");
+      link.href = `#amigo/${encodeURIComponent(uid)}`;
+      link.setAttribute("aria-label", `Visitar a lista de ${nomeDe(uid)}`);
+      return linhaAmigo(uid, link);
+    }));
+    secao.append(recebi);
+  } else {
+    secao.append(criar("p", "nenhum", `Ninguém adicionou você ainda. Passe o seu ID de amigo: ${meuPerfil().nome}`));
+  }
+  return secao;
+}
+
+const nomeDe = (uid) => estado.perfis[uid]?.nome ?? "Amigo";
 
 function meuPerfil() {
   const { usuario, perfis } = estado;
@@ -296,7 +391,7 @@ function meuPerfil() {
 
 function mostrarPerfil() {
   const tela = $("#perfil");
-  tela.replaceChildren(cartaoPerfil(estado.usuario.uid, meuPerfil(), true));
+  tela.replaceChildren(cartaoPerfil(estado.usuario.uid, meuPerfil(), true), secaoAmigos());
   if (!estado.admin) return;
   const outros = Object.entries(estado.perfis).filter(([uid]) => uid !== estado.usuario.uid);
   tela.append(criar("h2", "", "Outros perfis"));
@@ -306,15 +401,36 @@ function mostrarPerfil() {
 
 /* ---------- Telas ---------- */
 
+function visitaNoEndereco() {
+  const [, uid] = location.hash.match(/^#amigo\/(.+)$/) ?? [];
+  return uid ? decodeURIComponent(uid) : null;
+}
+
+function mostrarVisitado() {
+  const { visita } = estado;
+  $("#titulo").hidden = Boolean(visita);
+  $("#visitado").hidden = !visita;
+  $("#legenda").textContent =
+    `${visita ? `Notas de ${nomeDe(visita.uid)}` : "Suas notas"}: de 1 a 5 estrelas, com meia estrela`;
+  $("#visitado").replaceChildren();
+  if (!visita) return;
+  const texto = criar("div", "quem");
+  const voltar = criar("a", "trailer", "← Voltar para a minha lista");
+  voltar.href = "#home";
+  texto.append(criar("h1", "", `Lista de ${nomeDe(visita.uid)}`), voltar);
+  $("#visitado").append(avatar(estado.perfis[visita.uid], "grande"), texto);
+}
+
 function mostrarTela() {
-  const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes);
+  const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes &&
+    (!estado.visita || estado.visita.edicoes));
   const tela = location.hash === "#perfil" ? "perfil" : "home";
   document.body.classList.toggle("dentro", dentro);
   $("#topo").hidden = !dentro;
   $("#porta").hidden = dentro;
   for (const nome of ["home", "perfil"]) $(`#${nome}`).hidden = !dentro || nome !== tela;
   for (const el of document.querySelectorAll("[data-tela]")) {
-    if (el.dataset.tela === tela) el.setAttribute("aria-current", "page");
+    if (el.dataset.tela === tela && !estado.visita) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   }
   document.title = !dentro ? "Área restrita" : tela === "perfil" ? "Perfil" : "Maratona";
@@ -324,14 +440,16 @@ function mostrarTela() {
 function atualizar() {
   if (!mostrarTela()) return;
   const foco = document.activeElement?.dataset?.chave;
+  const marcas = (estado.visita ?? estado).edicoes;
   filmes = estado.pagina.filmes.map((f) => {
-    const e = estado.edicoes[f.numero];
-    return e ? { ...f, status: e.status, notaDela: e.nota } : f;
+    const m = marcas[f.numero];
+    return { ...f, status: m?.status ?? "falta", notaDela: m?.nota ?? null };
   });
   const perfil = meuPerfil();
   $("#conta-avatar").replaceChildren(avatar(perfil));
-  $("#conta-nome").textContent = perfil.nome.split(" ")[0];
+  $("#conta-nome").textContent = perfil.nome;
   $("#rodape").textContent = estado.pagina.rodape;
+  mostrarVisitado();
   mostrarResumo();
   mostrarLista();
   mostrarPerfil();
@@ -345,7 +463,7 @@ function fechar() {
   filmes = [];
   larguraTitulo = 0;
   for (const id of ["titulo", "resumo", "trilha", "agora", "lista", "rodape", "perfil",
-    "conta-avatar", "conta-nome"]) $(`#${id}`).replaceChildren();
+    "visitado", "conta-avatar", "conta-nome"]) $(`#${id}`).replaceChildren();
   mostrarTela();
 }
 
@@ -362,7 +480,9 @@ document.addEventListener("keydown", (e) => {
   aberto?.querySelector("summary").focus();
 });
 addEventListener("hashchange", () => {
-  if (mostrarTela()) { ajustarTitulo(); scrollTo(0, 0); }
+  acoes.visitar?.(visitaNoEndereco());
+  atualizar();
+  scrollTo(0, 0);
 });
 $(".filtros").addEventListener("change", mostrarLista);
 
@@ -382,7 +502,7 @@ async function iniciar() {
       await promessa;
       avisar(ok, true);
     } catch (erro) {
-      avisar(erro.code === "permission-denied" ? `${falha} Permissão negada pelo Firebase.` : `${falha} Tente de novo.`);
+      avisar(erro instanceof Aviso ? erro.message : erro.code === "permission-denied" ? `${falha} Permissão negada pelo Firebase.` : `${falha} Tente de novo.`);
     }
   }
 
@@ -404,23 +524,111 @@ async function iniciar() {
       if (atual()) { usar(r); atualizar(); }
     }).catch(() => {});
 
+    const nomeRef = (nome) => fs.doc(db, "nomes", nome.toLowerCase());
+    const perfilRef = fs.doc(db, "perfis", usuario.uid);
+
+    // Cria o perfil ou reserva o nome de um perfil antigo, sempre sem repetir nome.
+    async function garantirPerfil() {
+      const atualSalvo = (await fs.getDoc(perfilRef)).data();
+      const base = limparNome(atualSalvo?.nome || usuario.displayName || usuario.email.split("@")[0]);
+      for (let i = 1; i <= 50; i++) {
+        const nome = i === 1 ? base : `${base.slice(0, 27).replace(/[ ._-]+$/, "")} ${i}`;
+        const dono = (await fs.getDoc(nomeRef(nome))).data()?.uid;
+        if (dono && dono !== usuario.uid) continue;
+        if (dono && atualSalvo?.nome === nome) return;
+        const lote = fs.writeBatch(db);
+        lote.set(perfilRef, { nome, email: usuario.email, foto: atualSalvo?.foto ?? "" });
+        if (!dono) lote.set(nomeRef(nome), { uid: usuario.uid });
+        await lote.commit();
+        return;
+      }
+    }
+
+    async function trocarNome(nome) {
+      const antigo = meuPerfil().nome;
+      if (nome === antigo) return;
+      if (nome.length < 2 || !NOME_VALIDO.test(nome)) {
+        avisar("Use de 2 a 30 letras sem acento ou números, com espaço, ponto, _ ou - no meio.");
+        return;
+      }
+      await gravar((async () => {
+        await garantirPerfil();
+        const salvo = (await fs.getDoc(perfilRef)).data().nome;
+        const dono = (await fs.getDoc(nomeRef(nome))).data()?.uid;
+        if (dono && dono !== usuario.uid) throw new Aviso(`O nome ${nome} já está em uso. Escolha outro.`);
+        const lote = fs.writeBatch(db);
+        lote.update(perfilRef, { nome });
+        if (!dono) {
+          lote.set(nomeRef(nome), { uid: usuario.uid });
+          lote.delete(nomeRef(salvo));
+        }
+        await lote.commit();
+        meu.rascunho.nome = null;
+      })(), `Agora o seu ID de amigo é ${nome}`, "Não foi possível trocar o nome.");
+      if (atual()) atualizar();
+    }
+
+    async function adicionarAmigo(texto) {
+      const nome = semAcento(texto);
+      await gravar((async () => {
+        const uid = NOME_VALIDO.test(nome) && (await fs.getDoc(nomeRef(nome))).data()?.uid;
+        if (!uid) throw new Aviso(`Ninguém usa o ID ${texto}. A pessoa precisa ter entrado no site ao menos uma vez.`);
+        if (uid === usuario.uid) throw new Aviso("Esse é o seu próprio ID.");
+        if (meu.dei.includes(uid)) throw new Aviso(`${nomeDe(uid)} já pode ver a sua lista.`);
+        await fs.setDoc(fs.doc(db, "amizades", `${usuario.uid}_${uid}`), { dono: usuario.uid, amigo: uid });
+        meu.rascunho.amigo = "";
+      })(), `${texto} já pode ver a sua lista`, "Não foi possível adicionar.");
+      if (atual()) atualizar();
+    }
+
+    let pararVisita = () => {};
+    function visitar(uid) {
+      if (uid === (meu.visita?.uid ?? null)) return;
+      pararVisita();
+      pararVisita = () => {};
+      meu.visita = null;
+      if (!uid || uid === usuario.uid) return;
+      const visita = meu.visita = { uid, edicoes: null };
+      avisar("Carregando…");
+      pararVisita = fs.onSnapshot(fs.collection(db, "listas", uid, "filmes"), (docs) => {
+        if (!atual() || meu.visita !== visita) return;
+        if (!visita.edicoes) avisar("");
+        visita.edicoes = porId(docs);
+        atualizar();
+      }, () => { if (atual() && meu.visita === visita) sairDaVisita(); });
+    }
+
+    function sairDaVisita() {
+      visitar(null);
+      location.hash = "#perfil";
+      atualizar();
+      avisar("Você não tem acesso a essa lista. A pessoa precisa adicionar você.");
+    }
+
+    // A lista antiga era compartilhada. O Firebase só a entrega à dona, que recebe uma cópia.
+    async function trazerListaAntiga() {
+      const antiga = (await fs.getDoc(fs.doc(db, "legado", "lista"))).data();
+      const faltam = Object.entries(antiga?.itens ?? {}).filter(([n]) => !meu.edicoes[n]);
+      if (!faltam.length) return;
+      const lote = fs.writeBatch(db);
+      for (const [n, m] of faltam) lote.set(fs.doc(db, "listas", usuario.uid, "filmes", n), m);
+      await lote.commit();
+    }
+
     acoes = {
       salvarFilme: (f, status, nota) => gravar(
-        fs.setDoc(fs.doc(db, "filmes", String(f.numero)), { status, nota }),
+        fs.setDoc(fs.doc(db, "listas", usuario.uid, "filmes", String(f.numero)), { status, nota }),
         `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`),
-      salvarFoto: (uid, foto) => {
-        if (meu.perfisNegados) {
-          avisar("Os perfis ainda não estão liberados nas regras do Firebase. Publique as regras novas e recarregue a página.");
-          return;
-        }
-        const ref = fs.doc(db, "perfis", uid);
-        // O próprio perfil pode ainda não existir: grava inteiro, o que cria ou atualiza.
-        const { nome, email } = meuPerfil();
-        gravar(uid === usuario.uid
-          ? fs.setDoc(ref, { nome: nome.slice(0, 60), email, foto })
-          : fs.updateDoc(ref, { foto }),
-        foto ? "Foto salva" : "Foto removida", "Não foi possível salvar a foto.");
-      },
+      salvarFoto: (uid, foto) => gravar(
+        (uid === usuario.uid ? garantirPerfil() : Promise.resolve())
+          .then(() => fs.updateDoc(fs.doc(db, "perfis", uid), { foto })),
+        foto ? "Foto salva" : "Foto removida", "Não foi possível salvar a foto."),
+      trocarNome,
+      adicionarAmigo,
+      removerAmigo: (uid) => gravar(
+        fs.deleteDoc(fs.doc(db, "amizades", `${usuario.uid}_${uid}`)),
+        `${nomeDe(uid)} não vê mais a sua lista`, "Não foi possível remover."),
+      visitar,
     };
     avisar("Carregando…");
 
@@ -431,18 +639,33 @@ async function iniciar() {
         if (meu.edicoes) avisar("");
         atualizar();
       }, falhou),
-      fs.onSnapshot(fs.collection(db, "filmes"), (docs) => {
+      fs.onSnapshot(fs.collection(db, "listas", usuario.uid, "filmes"), (docs) => {
         const primeira = !meu.edicoes;
-        meu.edicoes = {};
-        docs.forEach((d) => { meu.edicoes[d.id] = d.data(); });
-        if (primeira && meu.pagina) avisar("");
+        meu.edicoes = porId(docs);
+        if (primeira) {
+          if (meu.pagina) avisar("");
+          trazerListaAntiga().catch(() => {});
+        }
         atualizar();
-      }, falhou),
+      }, (erro) => {
+        // Conta liberada, mas sem a parte de listas: faltam as regras novas.
+        fs.getDoc(fs.doc(db, "conteudo", "maratona")).then(() => {
+          if (!atual()) return;
+          parar();
+          fechar();
+          avisar("O site foi atualizado e falta publicar as regras novas no Firebase. Depois, recarregue a página.");
+        }, () => falhou(erro));
+      }),
       fs.onSnapshot(fs.collection(db, "perfis"), (docs) => {
-        meu.perfis = {};
-        docs.forEach((d) => { meu.perfis[d.id] = d.data(); });
+        meu.perfis = porId(docs);
         atualizar();
-      }, () => { meu.perfisNegados = true; }),
+      }, () => {}),
+      ...[["dei", "dono", "amigo"], ["recebi", "amigo", "dono"]].map(([onde, eu, outro]) =>
+        fs.onSnapshot(fs.query(fs.collection(db, "amizades"), fs.where(eu, "==", usuario.uid)), (docs) => {
+          meu[onde] = Object.values(porId(docs)).map((d) => d[outro]);
+          if (onde === "recebi" && meu.visita && !meu.recebi.includes(meu.visita.uid)) sairDaVisita();
+          else atualizar();
+        }, () => {})),
     );
     for (const parte of ["posteres-1", "posteres-2"]) {
       extra(fs.getDoc(fs.doc(db, "conteudo", parte)), (d) => {
@@ -451,11 +674,9 @@ async function iniciar() {
     }
     // Só o administrador consegue ler este endereço.
     extra(fs.getDoc(fs.doc(db, "admin", "painel")), () => { meu.admin = true; });
-    const perfil = fs.doc(db, "perfis", usuario.uid);
-    fs.getDoc(perfil).then((d) => d.exists() || fs.setDoc(perfil, {
-      nome: (usuario.displayName || usuario.email).slice(0, 60), email: usuario.email, foto: "",
-    })).catch(() => {});
-    return parar;
+    garantirPerfil().catch(() => {});
+    visitar(visitaNoEndereco());
+    return () => { parar(); pararVisita(); };
   }
 
   auth.onAuthStateChanged(sessao, (usuario) => {
