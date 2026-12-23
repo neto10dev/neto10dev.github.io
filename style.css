@@ -428,6 +428,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 .topo-noticias h2, .painel-alta h2 { margin: 0; padding: 0; border: 0; font-size: 1.375rem; }
 .setas { display: flex; gap: 0.5rem; }
 .seta { width: 2.75rem; height: 2.75rem; padding: 0 0 0.25rem; color: var(--texto); background: var(--painel); border: 1px solid var(--linha); border-radius: 50%; font: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.pausa { padding: 0; font-size: 0.8125rem; }
 .seta:disabled { opacity: 0.35; cursor: default; }
 .trilho {
   display: grid;

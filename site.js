@@ -818,7 +818,7 @@ function cartaoNoticia(n) {
 function secaoNoticias() {
   if (noticias.secao) return noticias.secao;
   const trilho = criar("ul", "trilho");
-  const andar = (lado) => trilho.scrollBy({ left: lado * trilho.clientWidth * 0.85 });
+  const andar = (lado) => { mexeu = Date.now(); trilho.scrollBy({ left: lado * trilho.clientWidth * 0.85 }); };
   const voltar = acionar("seta", "‹", () => andar(-1));
   const avancar = acionar("seta", "›", () => andar(1));
   voltar.setAttribute("aria-label", "Notícias anteriores");
@@ -828,6 +828,28 @@ function secaoNoticias() {
     avancar.disabled = trilho.scrollLeft + trilho.clientWidth > trilho.scrollWidth - 4;
   };
   trilho.onscroll = conferir;
+
+  // Passa sozinho, uma notícia por vez, e volta ao começo no fim. Espera enquanto a pessoa estiver mexendo.
+  let parado = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let mexeu = 0;
+  const pausar = acionar("seta pausa", "", () => { parado = !parado; mostrarPausa(); });
+  const mostrarPausa = () => {
+    pausar.textContent = parado ? "▶" : "❚❚";
+    pausar.setAttribute("aria-label", parado ? "Passar notícias sozinho" : "Pausar notícias");
+  };
+  mostrarPausa();
+  for (const evento of ["pointerdown", "touchmove", "wheel", "keydown"]) {
+    trilho.addEventListener(evento, () => { mexeu = Date.now(); }, { passive: true });
+  }
+  clearInterval(noticias.relogio);
+  noticias.relogio = setInterval(() => {
+    if (parado || document.hidden || !trilho.isConnected || Date.now() - mexeu < 8000) return;
+    if (trilho.matches(":hover") || trilho.contains(document.activeElement)) return;
+    const passo = trilho.children[1]?.offsetLeft - trilho.children[0]?.offsetLeft;
+    if (!passo) return;
+    if (avancar.disabled) trilho.scrollTo({ left: 0 });
+    else trilho.scrollBy({ left: passo });
+  }, 5000);
   new ResizeObserver(conferir).observe(trilho);
   const encher = (esconder) => {
     const visiveis = noticias.lista.filter((n) => !esconder || !n.herois).slice(0, 12);
@@ -840,7 +862,7 @@ function secaoNoticias() {
   encher(esconder);
   noticias.trilho = trilho;
   noticias.secao = compor("section", "noticias",
-    compor("div", "topo-noticias", criar("h2", "", "Notícias do dia"), compor("div", "setas", voltar, avancar)), trilho,
+    compor("div", "topo-noticias", criar("h2", "", "Notícias do dia"), compor("div", "setas", pausar, voltar, avancar)), trilho,
     interruptor(CHAVE_HEROIS, "Esconder notícias da Marvel (evita spoiler)", esconder, (ligado) => {
       guardarPreferencia(CHAVE_HEROIS, ligado ? "sim" : "nao");
       encher(ligado);
