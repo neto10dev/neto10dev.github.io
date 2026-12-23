@@ -25,6 +25,7 @@ const $ = (seletor) => document.querySelector(seletor);
 const vazio = () => ({
   usuario: null, admin: false, pagina: null, edicoes: null, posteres: {}, perfis: {}, abertas: new Set(),
   dei: [],          // quem pode ver a minha lista
+  faltaImportar: false,
   recebi: [],       // de quem eu posso ver a lista
   visita: null,     // { uid, edicoes } quando estou na lista de um amigo
   rascunho: { nome: null, amigo: "" },
@@ -313,6 +314,15 @@ function cartaoPerfil(uid, perfil, meu) {
     acoesFoto.append(remover);
   }
   dados.append(acoesFoto);
+  if (!meu && estado.dei.includes(uid)) {
+    dados.append(criar("p", "", "✓ Já pode ver a sua lista"));
+  } else if (!meu) {
+    const adicionar = criar("button", "botao", "Adicionar como amigo");
+    adicionar.type = "button";
+    adicionar.setAttribute("aria-label", `Adicionar ${perfil.nome} como amigo`);
+    adicionar.onclick = () => acoes.adicionarUid(uid);
+    acoesFoto.prepend(adicionar);
+  }
   if (meu) {
     dados.append(formulario("nome", "Trocar nome", "Novo nome", estado.rascunho.nome ?? perfil.nome,
       (texto) => acoes.trocarNome(texto)));
@@ -336,7 +346,7 @@ function formulario(chave, rotulo, descricao, valor, enviar) {
   entrada.placeholder = descricao;
   // Guarda o que foi digitado: a tela é refeita quando chegam dados novos.
   entrada.oninput = () => { estado.rascunho[chave] = entrada.value; };
-  const botao = criar("button", "botao secundario", rotulo);
+  const botao = criar("button", chave === "amigo" ? "botao" : "botao secundario", rotulo);
   form.append(entrada, botao);
   form.onsubmit = (e) => { e.preventDefault(); enviar(entrada.value.trim()); };
   return form;
@@ -350,6 +360,7 @@ function linhaAmigo(uid, acao) {
 
 function secaoAmigos() {
   const secao = criar("section", "amigos");
+  secao.id = "amigos";
   secao.append(criar("h2", "", "Amigos"), criar("h3", "", "Quem pode ver a sua lista"),
     criar("p", "nenhum", "Adicione pelo ID de amigo. A pessoa passa a ver os seus filmes e notas, sem poder mudar nada."));
   const dei = criar("ul");
@@ -362,7 +373,7 @@ function secaoAmigos() {
     };
     return linhaAmigo(uid, botao);
   }));
-  secao.append(dei, formulario("amigo", "Adicionar", "ID de amigo", estado.rascunho.amigo,
+  secao.append(dei, formulario("amigo", "Adicionar amigo", "Nome (ID) da pessoa", estado.rascunho.amigo,
     (texto) => acoes.adicionarAmigo(texto)));
 
   secao.append(criar("h3", "", "Listas que você pode visitar"));
@@ -424,7 +435,7 @@ function mostrarVisitado() {
 function mostrarTela() {
   const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes &&
     (!estado.visita || estado.visita.edicoes));
-  const tela = location.hash === "#perfil" ? "perfil" : "home";
+  const tela = ["#perfil", "#amigos"].includes(location.hash) ? "perfil" : "home";
   document.body.classList.toggle("dentro", dentro);
   $("#topo").hidden = !dentro;
   $("#porta").hidden = dentro;
@@ -449,6 +460,7 @@ function atualizar() {
   $("#conta-avatar").replaceChildren(avatar(perfil));
   $("#conta-nome").textContent = perfil.nome;
   $("#rodape").textContent = estado.pagina.rodape;
+  $("#pendencia").hidden = !(estado.admin && estado.faltaImportar);
   mostrarVisitado();
   mostrarResumo();
   mostrarLista();
@@ -482,7 +494,8 @@ document.addEventListener("keydown", (e) => {
 addEventListener("hashchange", () => {
   acoes.visitar?.(visitaNoEndereco());
   atualizar();
-  scrollTo(0, 0);
+  if (location.hash === "#amigos") $("#amigos")?.scrollIntoView();
+  else scrollTo(0, 0);
 });
 $(".filtros").addEventListener("change", mostrarLista);
 
@@ -581,6 +594,10 @@ async function iniciar() {
       if (atual()) atualizar();
     }
 
+    const adicionarUid = (uid) => gravar(
+      fs.setDoc(fs.doc(db, "amizades", `${usuario.uid}_${uid}`), { dono: usuario.uid, amigo: uid }),
+      `${nomeDe(uid)} já pode ver a sua lista`, "Não foi possível adicionar.");
+
     let pararVisita = () => {};
     function visitar(uid) {
       if (uid === (meu.visita?.uid ?? null)) return;
@@ -625,6 +642,7 @@ async function iniciar() {
         foto ? "Foto salva" : "Foto removida", "Não foi possível salvar a foto."),
       trocarNome,
       adicionarAmigo,
+      adicionarUid,
       removerAmigo: (uid) => gravar(
         fs.deleteDoc(fs.doc(db, "amizades", `${usuario.uid}_${uid}`)),
         `${nomeDe(uid)} não vê mais a sua lista`, "Não foi possível remover."),
@@ -670,6 +688,7 @@ async function iniciar() {
     for (const parte of ["posteres-1", "posteres-2"]) {
       extra(fs.getDoc(fs.doc(db, "conteudo", parte)), (d) => {
         if (d.exists()) Object.assign(meu.posteres, d.data().imagens);
+        else meu.faltaImportar = true;
       });
     }
     // Só o administrador consegue ler este endereço.

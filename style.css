@@ -298,6 +298,9 @@ footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
   border: 1px solid var(--suave);
   border-radius: 6px;
 }
+#amigos { scroll-margin-top: 4.5rem; }
+#pendencia { margin: 0 0 1.25rem; padding: 0.75rem 1rem; background: var(--painel); border: 1px solid var(--destaque); border-radius: 6px; }
+#pendencia a { color: var(--destaque); font-weight: 600; }
 .amigos h3 { margin-top: 1.5rem; }
 .amigos .nenhum { max-width: 60ch; margin: 0.25rem 0 0; }
 .amigos ul { list-style: none; margin: 0; padding: 0; }
