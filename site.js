@@ -45,6 +45,8 @@ const vazio = () => ({
   renomear: null,   // { id, texto } enquanto troco um nome
   envio: null,      // rascunho de convite ou duelo
   tmdb: null,       // chave de leitura do TMDB; fica no Firebase, nunca neste código
+  watchmode: null,  // chave do Watchmode, que dá os links diretos dos streamings; também só no Firebase
+  streamings: {},   // links do Watchmode de cada filme aberto
   filmeDoDia: undefined, // sugestão do dia; null se a busca falhou
   emAlta: undefined, // filmes e séries do dia no TMDB; null se a busca falhou
   avaliacoes: {},   // minhas avaliações individuais, pelo número do filme no TMDB
@@ -381,23 +383,22 @@ function escolherTrailer(todos) {
   return (videos.find((v) => v.iso_639_1 === "pt") ?? videos[0])?.key;
 }
 
-function campoChaveTmdb() {
+// Campo de chave, só do administrador. A chave fica no Firebase e nunca volta para a tela.
+function campoChave(nome, servico, titulo, ativa, explicacao, salvar) {
   const secao = criar("section", "amigos");
   const form = criar("form", "campo");
   const campo = criar("input");
   campo.type = "password";
   campo.required = true;
   campo.autocomplete = "off";
-  campo.value = estado.rascunho.tmdb ?? "";
-  campo.placeholder = "Cole a chave do TMDB";
-  campo.dataset.chave = "campo-tmdb";
-  campo.setAttribute("aria-label", "Chave do TMDB");
-  campo.oninput = () => { estado.rascunho.tmdb = campo.value; };
-  form.append(campo, criar("button", "botao", estado.tmdb ? "Trocar chave" : "Salvar chave"));
-  form.onsubmit = (e) => { e.preventDefault(); acoes.salvarTmdb(campo.value.trim()); };
-  secao.append(criar("h2", "", "Busca de filmes"), criar("p", "nenhum", estado.tmdb
-    ? "✓ A busca está ativa. Só você vê este campo."
-    : "Cole aqui a chave do TMDB para ativar a busca de filmes nas listas. Só você vê este campo."), form);
+  campo.value = estado.rascunho[nome] ?? "";
+  campo.placeholder = `Cole a chave do ${servico}`;
+  campo.dataset.chave = `campo-${nome}`;
+  campo.setAttribute("aria-label", `Chave do ${servico}`);
+  campo.oninput = () => { estado.rascunho[nome] = campo.value; };
+  form.append(campo, criar("button", "botao", estado[nome] ? "Trocar chave" : "Salvar chave"));
+  form.onsubmit = (e) => { e.preventDefault(); salvar(campo.value.trim()); };
+  secao.append(criar("h2", "", titulo), criar("p", "nenhum", `${estado[nome] ? ativa : explicacao} Só você vê este campo.`), form);
   return secao;
 }
 
@@ -774,17 +775,73 @@ const CODIGOS = {
   apple: ["P9586", /^umc\.cmc\.[0-9a-z]{15,40}$/, "https://tv.apple.com/br/movie/"],
   mubi: ["P7299", /^\d{1,9}$/, "https://mubi.com/films/"],
 };
-// Em ordem: os canais vendidos dentro do Prime Video e da Apple TV abrem neles, e não no serviço de origem.
+// Nome no TMDB, sites do serviço, códigos no Wikidata e busca. Em ordem: os canais vendidos dentro do Prime Video e da
+// Apple TV abrem neles, e não no serviço de origem.
 const SERVICOS = [
-  [/amazon|prime video/i, ["prime", "primeAntigo"], "https://www.primevideo.com/search?phrase="],
-  [/apple tv/i, ["apple"]],
-  [/netflix/i, ["netflix"]],
-  [/disney/i, ["disney", "disneyAntigo"]],
-  [/^mubi/i, ["mubi"]],
-  [/claro/i, [], "https://www.clarotvmais.com.br/busca?q="],
+  [/amazon|prime video/i, ["primevideo.com", "amazon.com", "amazon.com.br"], ["prime", "primeAntigo"], "https://www.primevideo.com/search?phrase="],
+  [/apple tv/i, ["tv.apple.com", "itunes.apple.com"], ["apple"]],
+  [/netflix/i, ["netflix.com"], ["netflix"]],
+  [/disney/i, ["disneyplus.com"], ["disney", "disneyAntigo"]],
+  [/hbo|^max$/i, ["hbomax.com", "max.com"]],
+  [/globoplay/i, ["globoplay.globo.com"]],
+  [/telecine/i, ["telecine.globo.com", "telecine.com.br", "globoplay.globo.com"]],
+  [/paramount/i, ["paramountplus.com"]],
+  [/^mubi/i, ["mubi.com"], ["mubi"]],
+  [/crunchyroll/i, ["crunchyroll.com"]],
+  [/claro/i, ["clarotvmais.com.br", "clarovideo.com"], [], "https://www.clarotvmais.com.br/busca?q="],
+  [/looke/i, ["looke.com.br"]],
+  [/pluto/i, ["pluto.tv"]],
+  [/youtube/i, ["youtube.com"]],
+  [/google play/i, ["play.google.com"]],
+  [/mercado ?play/i, ["mercadolivre.com.br", "mercadolibre.com"]],
 ];
 
-// Endereços diretos de um filme. Chegam depois da página; até lá, e se falhar, vale a busca ou a página do TMDB.
+// O Watchmode tem o link de cada filme em cada serviço. O plano grátis dá 2.500 créditos por mês, dois por filme,
+// então a resposta fica guardada no aparelho por 14 dias (o limite deles é 30).
+const GUARDA_STREAMING = "streamings";
+const VALE_STREAMING = 14 * 86400e3;
+async function watchmode(caminho, chave) {
+  const resposta = await fetch(`https://api.watchmode.com/v1/${caminho}`, { headers: { "X-API-Key": chave }, signal: AbortSignal.timeout(15e3) });
+  if (resposta.ok) return resposta.json();
+  const corpo = await resposta.json().catch(() => ({}));
+  throw Object.assign(new Error(String(corpo.statusMessage ?? corpo.message ?? "")), { status: resposta.status });
+}
+const pedirStreamings = (id, chave) => watchmode(`title/movie-${Number(id)}/sources/?regions=BR`, chave);
+function lerStreamings() {
+  try {
+    const agora = Date.now();
+    return Object.fromEntries(Object.entries(JSON.parse(lerPreferencia(GUARDA_STREAMING)) ?? {})
+      .filter(([, v]) => Array.isArray(v?.links) && agora - v.quando < VALE_STREAMING));
+  } catch { return {}; }
+}
+function streamingsDe(id) {
+  const meu = estado;
+  if (!meu.watchmode) return [];
+  if (!(id in meu.streamings)) {
+    meu.streamings[id] = lerStreamings()[id]?.links ?? [];
+    if (id in lerStreamings() || meu.semCreditos) return meu.streamings[id];
+    pedirStreamings(id, meu.watchmode).catch((erro) => { if (erro.status === 404) return []; throw erro; }).then((lista) => {
+      const ordem = ["sub", "free", "tve", "rent", "buy"];
+      const links = lista.filter((s) => s.region === "BR" && /^https:\/\//.test(s.web_url ?? ""))
+        .sort((a, b) => ordem.indexOf(a.type) - ordem.indexOf(b.type)).map((s) => s.web_url);
+      meu.streamings[id] = [...new Set(links)];
+      guardarPreferencia(GUARDA_STREAMING, JSON.stringify({ ...lerStreamings(), [id]: { quando: Date.now(), links: meu.streamings[id] } }));
+      if (estado === meu && telaAtual() === "filme") atualizar();
+    }).catch((erro) => { if ([401, 402, 429].includes(erro.status)) meu.semCreditos = true; });
+  }
+  return meu.streamings[id];
+}
+// Só vale link do próprio serviço que leve a uma página, e não à entrada do site.
+function linkDoServico(links, sites) {
+  return links.find((link) => {
+    try {
+      const { hostname, pathname } = new URL(link);
+      return pathname.length > 3 && sites.some((d) => hostname === d || hostname.endsWith(`.${d}`));
+    } catch { return false; }
+  });
+}
+
+// Endereços pelo Wikidata, que cobre menos mas não tem limite. Chegam depois da página; até lá, e se falhar, vale a busca ou a página do TMDB.
 function enderecosDe(id) {
   const meu = estado;
   if (!(id in meu.enderecos)) {
@@ -805,18 +862,18 @@ function enderecosDe(id) {
 }
 
 // Para onde leva o toque num serviço: o filme, a busca do serviço ou a página do TMDB com os links.
-function destino(servico, titulo, enderecos, link) {
-  const [, codigos = [], busca] = SERVICOS.find(([nome]) => nome.test(servico)) ?? [];
-  const direto = codigos.map((c) => enderecos[c]).find(Boolean);
+function destino(servico, titulo, { links, enderecos }, link) {
+  const [, sites = [], codigos = [], busca] = SERVICOS.find(([nome]) => nome.test(servico)) ?? [];
+  const direto = linkDoServico(links, sites) ?? codigos.map((c) => enderecos[c]).find(Boolean);
   if (direto) return [direto, "Abrir o filme"];
   if (busca) return [busca + encodeURIComponent(titulo), "Buscar o filme"];
   return link ? [link, "Ver o link no TMDB"] : null;
 }
 
-function listaServicos(servicos, titulo, enderecos, link) {
+function listaServicos(servicos, titulo, diretos, link) {
   const ul = criar("ul", "servicos");
   ul.append(...servicos.map((s) => {
-    const [href, acao] = destino(s.nome, titulo, enderecos, link) ?? [];
+    const [href, acao] = destino(s.nome, titulo, diretos, link) ?? [];
     const linha = href ? elo("", undefined, href) : criar("span");
     if (href) { linha.target = "_blank"; linha.rel = "noopener noreferrer"; linha.dataset.chave = `servico-${s.nome}`; }
     if (s.logo) {
@@ -831,22 +888,28 @@ function listaServicos(servicos, titulo, enderecos, link) {
   return ul;
 }
 
-function painelFilme({ linhas, streaming, alugar, link }, titulo, enderecos) {
+function painelFilme({ linhas, streaming, alugar, link }, titulo, diretos) {
   const dl = criar("dl");
   dl.append(...linhas.map(([rotulo, valor]) => compor("div", "", criar("dt", "", rotulo), criar("dd", "", valor))));
   const onde = compor("div", "onde", criar("h2", "", "Onde assistir"));
   if (streaming.length) {
-    onde.append(listaServicos(streaming, titulo, enderecos, link));
+    onde.append(listaServicos(streaming, titulo, diretos, link));
   } else {
     onde.append(criar("p", "", "Não está em nenhum streaming no Brasil agora."));
   }
-  if (alugar.length) onde.append(criar("h3", "", "Alugar ou comprar"), listaServicos(alugar.slice(0, 5), titulo, enderecos, link));
+  if (alugar.length) onde.append(criar("h3", "", "Alugar ou comprar"), listaServicos(alugar.slice(0, 5), titulo, diretos, link));
   const fonte = criar("p", "fonte", "Disponibilidade: JustWatch. ");
   if (link) {
     const a = elo("", "Ver opções", link);
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     fonte.append(a);
+  }
+  if (diretos.links.length) {
+    const a = elo("", "Watchmode", "https://www.watchmode.com/");
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    fonte.append(link ? " · Links: " : "Links: ", a);
   }
   onde.append(fonte);
   return compor("aside", "painel-filme", criar("h2", "", "Informações"), dl, onde);
@@ -951,7 +1014,11 @@ function mostrarFilme() {
   if (dados.trailer) info.append(linkTrailer({ trailer: dados.trailer, filme: dados.nome }));
   const pagina = compor("div", "pagina-filme", compor("div", "", compor("div", "ficha", poster, info),
     visita ? avaliacaoDoAmigo(marcado, id) : minhaAvaliacao({ ...dados, tmdb: id }, marcado)));
-  if (dados.detalhes) pagina.append(painelFilme(dados.detalhes, dados.nome, enderecosDe(id)));
+  if (dados.detalhes) {
+    const { streaming, alugar } = dados.detalhes;
+    const links = streaming.length || alugar.length ? streamingsDe(id) : [];
+    pagina.append(painelFilme(dados.detalhes, dados.nome, { links, enderecos: enderecosDe(id) }));
+  }
   tela.append(pagina);
 }
 
@@ -2370,7 +2437,10 @@ function mostrarPerfil() {
     "Abra uma lista e toque em Favoritar para ela aparecer aqui."),
   secaoListas("Listas mais recentes", listas.slice(0, 3), "Nenhuma lista no seu perfil."), links);
   if (!estado.admin) return;
-  tela.append(campoChaveTmdb());
+  tela.append(campoChave("tmdb", "TMDB", "Busca de filmes", "✓ A busca está ativa.",
+    "Cole aqui a chave do TMDB para ativar a busca de filmes nas listas.", acoes.salvarTmdb),
+  campoChave("watchmode", "Watchmode", "Links dos streamings", "✓ Os links diretos estão ativos.",
+    "Cole aqui a chave do Watchmode para abrir os filmes direto em cada streaming.", acoes.salvarWatchmode));
   const outros = Object.entries(estado.perfis).filter(([uid]) => uid !== estado.usuario.uid);
   tela.append(criar("h2", "", "Outros perfis"));
   if (outros.length) tela.append(...outros.map(([uid, p]) => cartaoPerfil(uid, p, false)));
@@ -2786,6 +2856,24 @@ async function iniciar() {
       atualizar();
     }
 
+    // O Clube da Luta serve de teste: a resposta mostra se a chave vale e se o Brasil está ligado na conta.
+    async function salvarWatchmode(chave) {
+      const foi = await gravar((async () => {
+        if (!/^[\w-]{20,100}$/.test(chave)) throw new Aviso("Isso não parece uma chave do Watchmode. Copie de novo, sem espaços.");
+        await pedirStreamings(550, chave).catch((erro) => {
+          if (!erro.status) throw erro;
+          throw new Aviso(erro.status === 401 ? "O Watchmode não aceitou a chave. Confira se copiou inteira."
+            : erro.status === 429 ? "Os créditos do Watchmode deste mês acabaram, ou foram pedidos demais em um minuto."
+              : `O Watchmode recusou o teste (${erro.status}). Confira se o Brasil está entre os países da sua conta. ${erro.message.slice(0, 160)}`);
+        });
+        await fs.setDoc(fs.doc(db, "conteudo", "watchmode"), { chave });
+      })(), "Links diretos ativados", "Não foi possível salvar a chave.");
+      if (!foi || !atual()) return;
+      Object.assign(meu, { watchmode: chave, streamings: {}, semCreditos: false });
+      meu.rascunho.watchmode = "";
+      atualizar();
+    }
+
     let pararVisita = () => {};
     function visitar(uid) {
       if (uid === (meu.visita?.uid ?? null)) return;
@@ -2859,6 +2947,7 @@ async function iniciar() {
       acompanhar,
       renomearLista,
       salvarTmdb,
+      salvarWatchmode,
       avaliar,
       apagarAvaliacao: (f) => gravar(fs.deleteDoc(avaliacaoRef(f.tmdb)), `${f.nome}: avaliação apagada`, "Não foi possível apagar."),
       convidar,
@@ -2961,6 +3050,7 @@ async function iniciar() {
       }
     }
     extra(fs.getDoc(fs.doc(db, "conteudo", "tmdb")), (d) => { meu.tmdb = d.data()?.chave ?? null; meu.tmdbLido = true; tentarLigar(); });
+    extra(fs.getDoc(fs.doc(db, "conteudo", "watchmode")), (d) => { meu.watchmode = d.data()?.chave ?? null; });
     // Só o administrador consegue ler este endereço.
     extra(fs.getDoc(fs.doc(db, "admin", "painel")), () => {
       meu.admin = true;
