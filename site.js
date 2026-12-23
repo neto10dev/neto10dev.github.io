@@ -735,12 +735,18 @@ const dolares = (v) => {
   return `US$ ${valor.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${valor < 2 ? um : varios}`.trim();
 };
 
-// O que vai no painel ao lado do filme.
-function detalhesDe(d) {
+// Filmes e séries têm numerações separadas no TMDB. Nas buscas guardadas, a série leva "tv-" na frente.
+const ehSerie = (chave) => String(chave).startsWith("tv-");
+const numeroDe = (chave) => Number(String(chave).replace("tv-", ""));
+const SITUACAO = { "Returning Series": "Em exibição", Ended: "Encerrada", Canceled: "Cancelada", "In Production": "Em produção", Planned: "Planejada", Pilot: "Piloto" };
+
+// O que vai no painel ao lado do filme ou da série.
+function detalhesDe(d, serie = false) {
   const brasil = (d.release_dates?.results ?? []).find((r) => r.iso_3166_1 === "BR")?.release_dates ?? [];
   const cinema = brasil.filter((r) => r.type === 3 || r.type === 2).map((r) => r.release_date).sort()[0];
-  const data = Date.parse(cinema ?? d.release_date);
-  const classe = brasil.map((r) => r.certification).find(Boolean);
+  const data = Date.parse(cinema ?? (serie ? d.first_air_date : d.release_date));
+  const classe = serie ? (d.content_ratings?.results ?? []).find((r) => r.iso_3166_1 === "BR")?.rating
+    : brasil.map((r) => r.certification).find(Boolean);
   const nomes = (lista) => lista.map((p) => String(p.name)).join(", ");
   const onde = d["watch/providers"]?.results?.BR ?? {};
   const servicos = (tipos) => {
@@ -753,10 +759,17 @@ function detalhesDe(d) {
   return {
     linhas: [
       [cinema ? "Estreia no Brasil" : "Estreia", Number.isNaN(data) ? "Não informada" : new Date(data).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })],
-      ["Duração", duracao(d.runtime) || "Não informada"],
-      ["Bilheteria mundial", dolares(d.revenue)],
-      ["Orçamento", dolares(d.budget)],
+      ...(serie ? [
+        ["Situação", SITUACAO[d.status]],
+        ["Temporadas", d.number_of_seasons > 0 && String(d.number_of_seasons)],
+        ["Episódios", d.number_of_episodes > 0 && String(d.number_of_episodes)],
+      ] : [
+        ["Duração", duracao(d.runtime) || "Não informada"],
+        ["Bilheteria mundial", dolares(d.revenue)],
+        ["Orçamento", dolares(d.budget)],
+      ]),
       ["Classificação", classe && (classe === "L" ? "Livre" : `${classe} anos`)],
+      ["Criação", serie && nomes((d.created_by ?? []).slice(0, 3))],
       ["Direção", nomes((d.credits?.crew ?? []).filter((p) => p.job === "Director").slice(0, 3))],
       ["Elenco", nomes((d.credits?.cast ?? []).slice(0, 4))],
       ["Nota no TMDB", d.vote_count > 0 && `${d.vote_average.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} de 10`],
@@ -809,7 +822,7 @@ async function watchmode(caminho, chave) {
   const corpo = await resposta.json().catch(() => ({}));
   throw Object.assign(new Error(String(corpo.statusMessage ?? corpo.message ?? "")), { status: resposta.status });
 }
-const pedirStreamings = (id, chave) => watchmode(`title/movie-${Number(id)}/sources/?regions=BR`, chave);
+const pedirStreamings = (id, chave) => watchmode(`title/${ehSerie(id) ? "tv" : "movie"}-${numeroDe(id)}/sources/?regions=BR`, chave);
 function lerStreamings() {
   try {
     const agora = Date.now();
@@ -852,7 +865,7 @@ function enderecosDe(id) {
     const pares = Object.entries(CODIGOS).map(([nome, [p]]) => `("${nome}" wdt:${p})`).join(" ");
     const url = new URL("https://query.wikidata.org/sparql");
     url.search = new URLSearchParams({ format: "json",
-      query: `SELECT ?s ?v WHERE { VALUES (?s ?p) { ${pares} } ?f wdt:P4947 "${Number(id)}"; ?p ?v }` });
+      query: `SELECT ?s ?v WHERE { VALUES (?s ?p) { ${pares} } ?f wdt:${ehSerie(id) ? "P4983" : "P4947"} "${numeroDe(id)}"; ?p ?v }` });
     fetch(url, { signal: AbortSignal.timeout(15e3) }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((d) => {
       for (const { s, v } of d.results.bindings) {
         const [, formato, base] = CODIGOS[s.value];
@@ -865,11 +878,11 @@ function enderecosDe(id) {
 }
 
 // Para onde leva o toque num serviço: o filme, a busca do serviço ou a página do TMDB com os links.
-function destino(servico, titulo, { links, enderecos }, link) {
+function destino(servico, titulo, { links, enderecos, serie }, link) {
   const [, sites = [], codigos = [], busca] = SERVICOS.find(([nome]) => nome.test(servico)) ?? [];
   const direto = linkDoServico(links, sites) ?? codigos.map((c) => enderecos[c]).find(Boolean);
-  if (direto) return [direto, "Abrir o filme"];
-  if (busca) return [busca + encodeURIComponent(titulo), "Buscar o filme"];
+  if (direto) return [direto, `Abrir ${serie ? "a série" : "o filme"}`];
+  if (busca) return [busca + encodeURIComponent(titulo), `Buscar ${serie ? "a série" : "o filme"}`];
   return link ? [link, "Ver o link no TMDB"] : null;
 }
 
@@ -963,10 +976,12 @@ function fichaDe(id) {
   const meu = estado;
   if (!(id in meu.fichas) && meu.tmdb) {
     meu.fichas[id] = undefined;
-    tmdb(`movie/${id}`, { append_to_response: "videos,credits,release_dates,watch/providers", include_video_language: "pt,en" }).then((d) => {
-      meu.fichas[id] = { ...limparItem({ ...doTmdb(d), id, trailer: escolherTrailer(d.videos?.results ?? []) }),
+    const serie = ehSerie(id);
+    tmdb(`${serie ? "tv" : "movie"}/${numeroDe(id)}`, { append_to_response: `videos,credits,${serie ? "content_ratings" : "release_dates"},watch/providers`, include_video_language: "pt,en" }).then((d) => {
+      const base = serie ? { ...doTmdb(d), nome: d.name, ano: (d.first_air_date ?? "").slice(0, 4) } : doTmdb(d);
+      meu.fichas[id] = { ...limparItem({ ...base, id, trailer: escolherTrailer(d.videos?.results ?? []) }),
         extras: [duracao(d.runtime), (d.genres ?? []).slice(0, 3).map((g) => String(g.name)).join(", ")].filter(Boolean),
-        detalhes: detalhesDe(d) };
+        detalhes: detalhesDe(d, serie) };
     }).catch((erro) => { meu.fichas[id] = erro.message === "TMDB 404" ? null : "erro"; })
       .then(() => { if (estado === meu) atualizar(); });
   }
@@ -981,15 +996,17 @@ function mostrarFilme() {
   const { visita } = estado;
   const { id: parte, sub } = rota();
   const id = visita ? Number(sub.slice(6)) : /^\d{1,9}$/.test(parte ?? "") ? Number(parte) : 0;
-  const marcado = filmesDe(visita ?? estado).find((f) => f.tmdb === id);
-  const ficha = id ? fichaDe(id) : null;
+  const serie = !visita && rota().nome === "serie";
+  const chave = serie ? `tv-${id}` : id;
+  const marcado = serie ? undefined : filmesDe(visita ?? estado).find((f) => f.tmdb === id);
+  const ficha = id ? fichaDe(chave) : null;
   const dados = ficha && ficha !== "erro" ? ficha
     : marcado && { nome: marcado.filme, ano: marcado.lancamento, poster: marcado.poster, sinopse: marcado.sinopse, trailer: marcado.trailer, extras: [] };
   tela.replaceChildren(visita ? elo("trailer", `← Perfil de ${nomeDe(visita.uid)}`, `#amigo/${encodeURIComponent(visita.uid)}`)
-    : elo("trailer", "← Pesquisar outro filme", "#home"));
+    : elo("trailer", serie ? "← Voltar para a Home" : "← Pesquisar outro filme", "#home"));
   if (!dados) {
-    tela.append(criar("p", "nenhum", ficha === null ? "Filme não encontrado."
-      : ficha === "erro" ? "Não foi possível carregar o filme agora. Recarregue a página."
+    tela.append(criar("p", "nenhum", ficha === null ? (serie ? "Série não encontrada." : "Filme não encontrado.")
+      : ficha === "erro" ? `Não foi possível carregar ${serie ? "a série" : "o filme"} agora. Recarregue a página.`
         : estado.tmdb ? "Carregando…" : "A busca de filmes ainda não foi ativada pelo administrador."));
     return;
   }
@@ -1013,14 +1030,15 @@ function mostrarFilme() {
   }
   const info = compor("div", "quem", criar("h1", "", dados.nome),
     criar("p", "", [dados.ano, ...dados.extras].filter(Boolean).join(" · ")),
-    criar("p", "sinopse-filme", dados.sinopse || "Este filme ainda não tem sinopse em português."));
+    criar("p", "sinopse-filme", dados.sinopse || (serie ? "Esta série ainda não tem sinopse em português." : "Este filme ainda não tem sinopse em português.")));
   if (dados.trailer) info.append(linkTrailer({ trailer: dados.trailer, filme: dados.nome }));
   const pagina = compor("div", "pagina-filme", compor("div", "", compor("div", "ficha", poster, info),
-    visita ? avaliacaoDoAmigo(marcado, id) : minhaAvaliacao({ ...dados, tmdb: id }, marcado)));
+    serie ? criar("p", "nenhum", "As notas e os comentários são só para filmes por enquanto.")
+      : visita ? avaliacaoDoAmigo(marcado, id) : minhaAvaliacao({ ...dados, tmdb: id }, marcado)));
   if (dados.detalhes) {
     const { streaming, alugar } = dados.detalhes;
-    const links = streaming.length || alugar.length ? streamingsDe(id) : [];
-    pagina.append(painelFilme(dados.detalhes, dados.nome, { links, enderecos: enderecosDe(id) }));
+    const links = streaming.length || alugar.length ? streamingsDe(chave) : [];
+    pagina.append(painelFilme(dados.detalhes, dados.nome, { links, enderecos: enderecosDe(chave), serie }));
   }
   tela.append(pagina);
 }
@@ -1234,8 +1252,7 @@ function buscarEmAlta() {
 function painelEmAlta() {
   const ol = criar("ol");
   ol.append(...estado.emAlta.map((t, n) => {
-    const a = elo("em-alta", undefined, t.serie ? `https://www.themoviedb.org/tv/${t.id}?language=pt-BR` : `#filme/${t.id}`);
-    if (t.serie) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    const a = elo("em-alta", undefined, `#${t.serie ? "serie" : "filme"}/${t.id}`);
     const mini = t.poster ? imagemPoster(t.poster, LARGURA_MINI, "mini") : criar("span", "mini");
     a.append(criar("span", "posicao", String(n + 1)), mini, compor("span", "quem", criar("strong", "", t.nome),
       criar("small", "", [t.serie ? "Série" : "Filme", t.ano].filter(Boolean).join(" · "))));
@@ -2950,6 +2967,7 @@ function telaAtual() {
   if (nome === "amigo") return !estado.visita ? "amigos" : !sub || estado.visita.negado ? "amigo" : ehFilme(sub) ? "filme" : "lista";
   if (nome === "convidar" || nome === "desafiar") return "envio";
   if (nome === "nova" || nome === "editar") return "editor";
+  if (nome === "serie") return "filme";
   if (nome === "aprovacoes" && !estado.admin) return "home";
   return Object.hasOwn(TELAS, nome) ? nome : "home";
 }
