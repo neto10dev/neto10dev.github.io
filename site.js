@@ -105,6 +105,16 @@ function acionar(classe, texto, aoClicar) {
   botao.onclick = aoClicar;
   return botao;
 }
+// Opção de ligar e desligar. O site não usa checkbox à mostra: é sempre este interruptor.
+function interruptor(chave, texto, ligado, aoMudar) {
+  const entrada = criar("input");
+  entrada.type = "checkbox";
+  entrada.setAttribute("role", "switch");
+  entrada.checked = ligado;
+  entrada.dataset.chave = chave;
+  entrada.onchange = () => aoMudar(entrada.checked);
+  return compor("label", "interruptor", entrada, texto);
+}
 async function copiarTexto(texto) {
   try {
     await navigator.clipboard.writeText(texto);
@@ -1104,18 +1114,15 @@ function mostrarDuelo() {
     tela.append(criar("p", "veredito", "Ainda não há um título com nota dos dois."));
   }
 
-  const rotulo = criar("label", "so-ambos");
-  const caixa = criar("input");
-  caixa.type = "checkbox";
-  caixa.checked = estado.soAmbos;
-  caixa.dataset.chave = "so-ambos";
-  caixa.onchange = () => { estado.soAmbos = caixa.checked; atualizar(); };
-  rotulo.append(caixa, "Mostrar só os que têm nota dos dois");
-  tela.append(rotulo);
+  const linhas = criar("div");
+  tela.append(interruptor("so-ambos", "Mostrar só os que têm nota dos dois", estado.soAmbos, (ligado) => {
+    estado.soAmbos = ligado;
+    // Reserva espaço para a página não pular quando a lista encurta.
+    linhas.style.minHeight = `${innerHeight}px`;
+    desenhar();
+  }), linhas);
 
   // Cada linha é espelhada: pôster, nome e nota | nota, nome e pôster.
-  const visiveis = estado.soAmbos ? ambos : pares;
-  if (!visiveis.length) return;
   const cabecalho = criar("div", "confronto nomes");
   cabecalho.append(compor("strong", "", pessoa(estado.usuario.uid, "Você")), compor("strong", "", pessoa(outro)));
   const metade = (f, classe, quem, valor, status, outroValor) => {
@@ -1133,14 +1140,15 @@ function mostrarDuelo() {
     lado.append(capa(f), criar("p", "nome-filme", f.filme), nota);
     return lado;
   };
-  const linhas = criar("ol", "confrontos");
-  linhas.append(...visiveis.map((p) => {
-    const li = criar("li", "confronto");
-    li.append(metade(p.f, "eu", "Você", p.eu, p.f.status, p.outro),
-      metade(p.f, "outro", nomeOutro, p.outro, p.statusOutro, p.eu));
-    return li;
-  }));
-  tela.append(cabecalho, linhas);
+  // Só as linhas são refeitas ao ligar ou desligar: refazer a tela toda cortaria a animação.
+  function desenhar() {
+    const visiveis = estado.soAmbos ? ambos : pares;
+    if (!visiveis.length) { linhas.replaceChildren(criar("p", "nenhum", "Nenhum título com nota dos dois ainda.")); return; }
+    linhas.replaceChildren(cabecalho, compor("ol", "confrontos", ...visiveis.map((p) => compor("li", "confronto",
+      metade(p.f, "eu", "Você", p.eu, p.f.status, p.outro),
+      metade(p.f, "outro", nomeOutro, p.outro, p.statusOutro, p.eu)))));
+  }
+  desenhar();
 }
 
 /* ---------- Perfil ---------- */
