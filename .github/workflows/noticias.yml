@@ -1,0 +1,29 @@
+name: Notícias do dia
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/**"]
+permissions:
+  contents: write
+concurrency: noticias
+jobs:
+  juntar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Juntar as notícias
+        run: mkdir -p "$RUNNER_TEMP/saida" && python3 .github/noticias.py "$RUNNER_TEMP/saida/noticias.json"
+      # O resultado fica num ramo à parte, sempre com um commit só, para não encher o histórico do site.
+      - name: Publicar no ramo noticias
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/saida"
+          git init -q -b noticias
+          git add noticias.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Notícias do dia"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push -qf "https://github.com/${{ github.repository }}.git" noticias

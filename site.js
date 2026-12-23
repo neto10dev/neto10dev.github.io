@@ -44,6 +44,7 @@ const vazio = () => ({
   renomear: null,   // { id, texto } enquanto troco um nome
   envio: null,      // rascunho de convite ou duelo
   tmdb: null,       // chave de leitura do TMDB; fica no Firebase, nunca neste código
+  emAlta: undefined, // filmes e séries do dia no TMDB; null se a busca falhou
   avaliacoes: {},   // minhas avaliações individuais, pelo número do filme no TMDB
   faltaAvaliacoes: false,
   avaliando: null,  // rascunho de nota e comentário na página do filme
@@ -762,6 +763,119 @@ function minhaAvaliacao(dados, marcado) {
   return secao;
 }
 
+/* ---------- Notícias e em alta ---------- */
+
+// Um robô do GitHub junta as notícias de hora em hora: .github/noticias.py
+const NOTICIAS = "https://raw.githubusercontent.com/neto10dev/neto10dev.github.io/noticias/noticias.json";
+const noticias = { lista: [], buscadas: 0, secao: null, trilho: null };
+const CHAVE_HEROIS = "esconder-herois";
+const lerPreferencia = (chave) => { try { return localStorage.getItem(chave); } catch { return null; } };
+const guardarPreferencia = (chave, valor) => { try { localStorage.setItem(chave, valor); } catch { /* sem espaço ou bloqueado: vale só até recarregar */ } };
+
+async function buscarNoticias() {
+  if (Date.now() - noticias.buscadas < 30 * 60e3) return;
+  noticias.buscadas = Date.now();
+  try {
+    const resposta = await fetch(NOTICIAS);
+    if (!resposta.ok) return;
+    const { atualizado, noticias: lista } = await resposta.json();
+    // Se o robô parar, notícia velha não fica passando por notícia do dia.
+    if (!(Date.now() - Date.parse(atualizado) < 3 * 86400e3)) return;
+    const https = (u) => typeof u === "string" && u.startsWith("https://");
+    noticias.lista = lista.filter((n) => https(n.link) && typeof n.titulo === "string" && typeof n.fonte === "string")
+      .map((n) => ({ ...n, imagem: https(n.imagem) ? n.imagem : null }));
+    noticias.secao = null;
+    if (estado.usuario && telaAtual() === "home") atualizar();
+  } catch { /* sem notícias, a Home continua completa */ }
+}
+
+function haQuanto(data) {
+  const minutos = Math.max(1, Math.round((Date.now() - Date.parse(data)) / 60e3));
+  if (!Number.isFinite(minutos)) return "";
+  return minutos < 60 ? `há ${minutos} min` : minutos < 1440 ? `há ${Math.round(minutos / 60)} h` : `há ${Math.round(minutos / 1440)} d`;
+}
+
+function cartaoNoticia(n) {
+  const foto = criar("span", "foto-noticia", n.fonte);
+  if (n.imagem) {
+    const img = criar("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => img.remove();
+    img.src = n.imagem;
+    foto.append(img);
+  }
+  const a = elo("noticia", undefined, n.link);
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.append(foto, criar("strong", "", n.titulo),
+    criar("small", "", [n.fonte, haQuanto(n.quando), n.sites > 1 ? `saiu em ${n.sites} sites` : ""].filter(Boolean).join(" · ")));
+  return compor("li", "", a);
+}
+
+// Guardado entre um desenho e outro da Home, para o carrossel não voltar ao começo.
+function secaoNoticias() {
+  if (noticias.secao) return noticias.secao;
+  const trilho = criar("ul", "trilho");
+  const andar = (lado) => trilho.scrollBy({ left: lado * trilho.clientWidth * 0.85 });
+  const voltar = acionar("seta", "‹", () => andar(-1));
+  const avancar = acionar("seta", "›", () => andar(1));
+  voltar.setAttribute("aria-label", "Notícias anteriores");
+  avancar.setAttribute("aria-label", "Próximas notícias");
+  const conferir = () => {
+    voltar.disabled = trilho.scrollLeft < 4;
+    avancar.disabled = trilho.scrollLeft + trilho.clientWidth > trilho.scrollWidth - 4;
+  };
+  trilho.onscroll = conferir;
+  new ResizeObserver(conferir).observe(trilho);
+  const encher = (esconder) => {
+    const visiveis = noticias.lista.filter((n) => !esconder || !n.herois).slice(0, 12);
+    trilho.replaceChildren(...(visiveis.length ? visiveis.map(cartaoNoticia) : [criar("li", "nenhum", "Nenhuma outra notícia agora.")]));
+    trilho.scrollLeft = 0;
+    conferir();
+  };
+  // Começa ligado: manchete costuma entregar o final para quem está no meio da maratona.
+  const esconder = lerPreferencia(CHAVE_HEROIS) !== "nao";
+  encher(esconder);
+  noticias.trilho = trilho;
+  noticias.secao = compor("section", "noticias",
+    compor("div", "topo-noticias", criar("h2", "", "Notícias do dia"), compor("div", "setas", voltar, avancar)), trilho,
+    interruptor(CHAVE_HEROIS, "Esconder notícias da Marvel (evita spoiler)", esconder, (ligado) => {
+      guardarPreferencia(CHAVE_HEROIS, ligado ? "sim" : "nao");
+      encher(ligado);
+    }));
+  return noticias.secao;
+}
+
+function buscarEmAlta() {
+  const meu = estado;
+  if (!meu.tmdb || meu.emAlta !== undefined) return;
+  meu.emAlta = null;
+  tmdb("trending/all/day").then(({ results }) => {
+    meu.emAlta = results.filter((r) => r.media_type === "movie" || r.media_type === "tv").slice(0, 10).map((r) => {
+      const serie = r.media_type === "tv";
+      const { nome, ano, poster } = limparItem({ ...doTmdb(r), nome: r.title ?? r.name, ano: (r.release_date ?? r.first_air_date ?? "").slice(0, 4), id: "" });
+      return { id: Number(r.id), serie, nome, ano, poster };
+    });
+    if (estado === meu && telaAtual() === "home") atualizar();
+  }).catch(() => {});
+}
+
+function painelEmAlta() {
+  const ol = criar("ol");
+  ol.append(...estado.emAlta.map((t, n) => {
+    const a = elo("em-alta", undefined, t.serie ? `https://www.themoviedb.org/tv/${t.id}?language=pt-BR` : `#filme/${t.id}`);
+    if (t.serie) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    const mini = criar(t.poster ? "img" : "span", "mini");
+    if (t.poster) { mini.src = capaTmdb(t.poster, "w92"); mini.alt = ""; mini.loading = "lazy"; }
+    a.append(criar("span", "posicao", String(n + 1)), mini, compor("span", "quem", criar("strong", "", t.nome),
+      criar("small", "", [t.serie ? "Série" : "Filme", t.ano].filter(Boolean).join(" · "))));
+    return compor("li", "", a);
+  }));
+  return compor("aside", "painel-alta", criar("h2", "", "Em alta hoje"), ol);
+}
+
 /* ---------- Home ---------- */
 
 function capa(f) {
@@ -790,7 +904,12 @@ function linkTrailer(f) {
 const contar = (n, um, varios) => [criar("strong", "", n.toLocaleString("pt-BR")), ` ${n === 1 ? um : varios}`];
 
 function mostrarHome() {
-  const tela = $("#home");
+  const casa = $("#home");
+  const rolagem = noticias.trilho?.scrollLeft ?? 0;
+  // Em cima, o painel fica ao lado; o resto da Home usa a largura toda.
+  let tela = criar("div", "principal");
+  buscarNoticias();
+  buscarEmAlta();
   const listas = listasDe(estado);
   const todos = filmesDe(estado);
   const comNota = todos.filter((f) => f.notaDela != null);
@@ -803,9 +922,10 @@ function mostrarHome() {
       .toLocaleString("pt-BR", { maximumFractionDigits: 1 })), " de nota média"]] : []),
     contar(listas.length, "lista", "listas"),
   ].map((partes) => { const el = criar("span"); el.append(...partes); return el; }));
-  tela.replaceChildren(compor("h1", "", "Olá, ", pessoa(estado.usuario.uid, meuPerfil().nome)), numeros);
+  tela.append(compor("h1", "", "Olá, ", pessoa(estado.usuario.uid, meuPerfil().nome)), numeros);
   if (estado.tmdb) tela.append(pesquisaHome());
   else if (estado.admin && estado.tmdbLido) tela.append(elo("trailer", "Ativar a pesquisa de filmes no seu perfil", "#perfil"));
+  if (noticias.lista.length) tela.append(secaoNoticias());
 
   // O que está sendo assistido agora; senão, o próximo da lista mexida por último.
   const assistindo = todos.find((f) => f.status === "assistindo");
@@ -823,6 +943,11 @@ function mostrarHome() {
     destaque.append(capa(proximo), texto);
     tela.append(destaque);
   }
+  const abertura = compor("div", "abertura", tela);
+  if (estado.emAlta?.length) abertura.append(painelEmAlta());
+  casa.replaceChildren(abertura);
+  if (noticias.trilho) noticias.trilho.scrollTo({ left: rolagem, behavior: "instant" });
+  tela = casa;
 
   const colunas = criar("div", "colunas");
   const suas = secaoListas("Suas listas", listas.slice(0, 4), "Nenhuma lista no seu perfil.");
