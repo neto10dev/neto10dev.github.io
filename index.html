@@ -6,29 +6,48 @@
   <meta name="robots" content="noindex">
   <title>Área restrita</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=9b0a1e7d">
-  <script type="module" src="site.js?v=8c706a73"></script>
+  <link rel="stylesheet" href="style.css?v=85cea553">
+  <script type="module" src="site.js?v=edcf6105"></script>
 </head>
 <body>
-  <section id="porta">
+  <header id="topo" hidden>
+    <div class="largura">
+      <nav aria-label="Principal">
+        <a href="#home" data-tela="home">Home</a>
+        <details class="menu">
+          <summary data-tela="perfil">Perfil</summary>
+          <div class="submenu">
+            <a href="#perfil">Ver perfil</a>
+            <button type="button" class="sair">Sair</button>
+          </div>
+        </details>
+      </nav>
+      <details class="menu conta">
+        <summary aria-label="Conta conectada"><span id="conta-avatar"></span><span id="conta-nome"></span></summary>
+        <div class="submenu">
+          <a href="#perfil">Ver perfil</a>
+          <button type="button" class="sair">Sair</button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <section id="porta" class="largura">
     <h1>Área restrita</h1>
     <p>Entre com uma conta Google autorizada para ver o conteúdo.</p>
+    <button type="button" class="botao" id="entrar" hidden>Entrar com Google</button>
+    <button type="button" class="botao sair" id="trocar" hidden>Sair</button>
   </section>
-  <div class="acesso">
-    <button type="button" id="entrar" hidden>Entrar com Google</button>
-    <button type="button" id="sair" hidden>Sair</button>
-  </div>
-  <p id="aviso" role="status">Carregando…</p>
 
-  <div id="conteudo" hidden>
-    <header>
-      <h1 id="titulo"></h1>
-      <p id="resumo"></p>
-      <div id="trilha" aria-hidden="true"></div>
-      <p id="agora" hidden></p>
-      <p class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true">★★★★★</span>
-        Notas dela: de 1 a 5 estrelas</p>
-    </header>
+  <p id="aviso" class="largura" role="status">Carregando…</p>
+
+  <main id="home" class="largura" hidden>
+    <h1 id="titulo"></h1>
+    <p id="resumo"></p>
+    <div id="trilha" aria-hidden="true"></div>
+    <p id="agora" hidden></p>
+    <p class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true">★★★★★</span>
+      Notas dela: de 1 a 5 estrelas, com meia estrela</p>
 
     <div class="filtros">
       <fieldset>
@@ -48,8 +67,10 @@
       </label>
     </div>
 
-    <main id="lista"></main>
+    <div id="lista"></div>
     <footer id="rodape"></footer>
-  </div>
+  </main>
+
+  <main id="perfil" class="largura" hidden></main>
 </body>
 </html>

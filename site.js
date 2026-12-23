@@ -18,19 +18,15 @@ const FILTROS = {
   vistos: (f) => f.status === "visto",
   pulados: (f) => f.status === "pulado",
 };
-const lista = document.querySelector("#lista");
-const resumo = document.querySelector("#resumo");
-const minimo = document.querySelector("#minimo");
-const entrar = document.querySelector("#entrar");
-const sair = document.querySelector("#sair");
-const aviso = document.querySelector("#aviso");
-const porta = document.querySelector("#porta");
-const conteudo = document.querySelector("#conteudo");
+const NOTAS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+const $ = (seletor) => document.querySelector(seletor);
 
-let base = [];       // lista de filmes, lida do Firestore
-let salvos = {};     // edições feitas no site, por número do filme
-let filmes = [];     // base + edições
-let gravar = null;   // só existe com alguém logado
+const vazio = () => ({
+  usuario: null, admin: false, pagina: null, edicoes: null, posteres: {}, perfis: {}, abertas: new Set(),
+});
+let estado = vazio();
+let acoes = {};      // gravações no Firestore, definidas após o login
+let filmes = [];
 
 function criar(tag, classe, texto) {
   const el = document.createElement(tag);
@@ -39,22 +35,46 @@ function criar(tag, classe, texto) {
   return el;
 }
 
-function editor(f) {
-  const caixa = criar("div", "editor");
+let relogio;
+function avisar(texto, some = false) {
+  clearTimeout(relogio);
+  $("#aviso").textContent = texto;
+  if (some) relogio = setTimeout(() => { $("#aviso").textContent = ""; }, 4000);
+}
+
+const formatar = (nota) => nota.toLocaleString("pt-BR");
+
+/* ---------- Home ---------- */
+
+function editorNota(f) {
+  const linha = criar("div", "linha-nota");
   const grupo = criar("div", "notas");
   grupo.setAttribute("role", "group");
   grupo.setAttribute("aria-label", `Nota para ${f.filme}`);
-  for (let n = 1; n <= 5; n++) {
-    const botao = criar("button", n <= (f.notaDela ?? 0) ? "acesa" : "", "★");
+  const estrelas = criar("span", "estrelas", "★★★★★");
+  estrelas.style.setProperty("--pct", `${(f.notaDela ?? 0) * 20}%`);
+  estrelas.setAttribute("aria-hidden", "true");
+  grupo.append(estrelas);
+  for (const n of NOTAS) {
+    // Metade esquerda da estrela = meia; metade direita = inteira. A primeira vale sempre 1.
+    const botao = criar("button");
     botao.type = "button";
+    botao.style.left = n === 1 ? "0" : `${(n - 0.5) * 20}%`;
+    botao.style.width = n === 1 ? "20%" : "10%";
     botao.dataset.chave = `${f.numero}-${n}`;
-    botao.setAttribute("aria-label", `${n} de 5 estrelas`);
+    botao.title = formatar(n);
+    botao.setAttribute("aria-label", `${formatar(n)} de 5 estrelas`);
     botao.setAttribute("aria-pressed", String(n === f.notaDela));
     // Tocar de novo na mesma nota remove a nota.
-    botao.onclick = () => gravar(f, "visto", n === f.notaDela ? null : n);
+    botao.onclick = () => acoes.salvarFilme(f, "visto", n === f.notaDela ? null : n);
     grupo.append(botao);
   }
-  const select = criar("select");
+  linha.append(grupo, criar("span", "valor", f.notaDela == null ? "" : formatar(f.notaDela)));
+  return linha;
+}
+
+function editorStatus(f) {
+  const select = criar("select", `status ${f.status}`);
   select.dataset.chave = `${f.numero}-status`;
   select.setAttribute("aria-label", `Status de ${f.filme}`);
   for (const [valor, rotulo] of Object.entries(ROTULOS)) {
@@ -67,55 +87,75 @@ function editor(f) {
       select.value = f.status;
       return;
     }
-    gravar(f, novo, novo === "visto" ? f.notaDela : null);
+    acoes.salvarFilme(f, novo, novo === "visto" ? f.notaDela : null);
   };
-  caixa.append(select, grupo);
+  return select;
+}
+
+function sinopse(f) {
+  const caixa = criar("div", "sinopse");
+  if (f.sinopse) caixa.append(criar("p", "texto", f.sinopse));
+  if (f.motivo) caixa.append(criar("p", "motivo", `Na saga: ${f.motivo}`));
+  const botao = criar("button", "mais");
+  botao.type = "button";
+  botao.dataset.chave = `${f.numero}-sinopse`;
+  const pintar = () => {
+    const aberta = estado.abertas.has(f.numero);
+    caixa.classList.toggle("aberta", aberta);
+    botao.textContent = aberta ? "Ver menos" : "Ver mais";
+    botao.setAttribute("aria-expanded", String(aberta));
+    botao.setAttribute("aria-label", `${botao.textContent} sobre ${f.filme}`);
+  };
+  botao.onclick = () => {
+    if (!estado.abertas.delete(f.numero)) estado.abertas.add(f.numero);
+    pintar();
+  };
+  pintar();
+  caixa.append(botao);
   return caixa;
 }
 
-function linha(f) {
+function item(f) {
   const li = criar("li", `filme ${f.status}`);
+
+  const poster = criar("div", "poster");
+  if (estado.posteres[f.numero]) {
+    const img = criar("img");
+    img.src = estado.posteres[f.numero];
+    img.alt = `Pôster de ${f.filme}`;
+    poster.append(img);
+  } else {
+    poster.append(criar("span", "", f.numero));
+  }
+
   const info = criar("div", "info");
-  info.append(
-    criar("h3", "", f.filme),
-    criar("p", "motivo", f.motivo),
-  );
-  const nota = criar("div", "nota");
+  const dados = criar("p", "dados");
   const barra = criar("span", "barra");
   barra.setAttribute("aria-hidden", "true");
   for (let i = 1; i <= 5; i++) barra.append(criar("i", i <= f.nota ? "cheio" : ""));
-  nota.append(barra, criar("span", "", NIVEIS[f.nota]));
-  nota.title = `Importância: ${f.nota} de 5`;
-  const status = criar("div", "status");
-  if (gravar) {
-    status.append(editor(f));
-  } else {
-    status.append(criar("span", "", ROTULOS[f.status]));
+  const importancia = criar("span", "nivel", `Importância ${NIVEIS[f.nota].toLowerCase()}`);
+  importancia.prepend(barra);
+  dados.append(criar("span", "", `Filme ${f.numero}`), criar("span", "", f.lancamento), importancia);
+  info.append(criar("h3", "", f.filme), sinopse(f), dados);
+  if (f.trailer) {
+    const link = criar("a", "trailer", "▶ Ver trailer");
+    link.href = `https://www.youtube.com/watch?v=${encodeURIComponent(f.trailer)}`;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.setAttribute("aria-label", `Ver trailer de ${f.filme} no YouTube`);
+    info.append(link);
   }
-  if (!gravar && f.notaDela != null) {
-    const texto = f.notaDela.toLocaleString("pt-BR");
-    const estrelas = criar("span", "estrelas", "★★★★★");
-    estrelas.style.setProperty("--pct", `${f.notaDela * 20}%`);
-    estrelas.setAttribute("role", "img");
-    estrelas.setAttribute("aria-label", `Nota dela: ${texto} de 5 estrelas`);
-    status.append(estrelas);
-  }
-  li.append(
-    criar("span", "numero", f.numero),
-    info,
-    criar("span", "data", f.lancamento),
-    nota,
-    status,
-  );
+
+  const controles = criar("div", "controles");
+  controles.append(editorStatus(f), editorNota(f));
+  li.append(poster, info, controles);
   return li;
 }
 
-function mostrar() {
-  const status = document.querySelector("[name=status]:checked").value;
-  const visiveis = filmes.filter((f) =>
-    f.nota >= Number(minimo.value) &&
-    FILTROS[status](f));
-
+function mostrarLista() {
+  const filtro = FILTROS[$("[name=status]:checked").value];
+  const visiveis = filmes.filter((f) => f.nota >= Number($("#minimo").value) && filtro(f));
+  const lista = $("#lista");
   lista.replaceChildren();
   for (const fase of new Set(visiveis.map((f) => f.fase))) {
     const daFase = filmes.filter((f) => f.fase === fase);
@@ -124,52 +164,209 @@ function mostrar() {
     titulo.append(criar("small", "",
       `${daFase.filter(FILTROS.vistos).length} de ${daFase.length} assistidos`));
     const ol = criar("ol");
-    ol.append(...visiveis.filter((f) => f.fase === fase).map(linha));
+    ol.append(...visiveis.filter((f) => f.fase === fase).map(item));
     secao.append(titulo, ol);
     lista.append(secao);
   }
-  if (!visiveis.length) lista.append(criar("p", "vazio", "Nenhum filme com esses filtros."));
+  if (!visiveis.length) lista.append(criar("p", "nenhum", "Nenhum filme com esses filtros."));
 }
 
-function cabecalho() {
+function mostrarResumo() {
   const vistos = filmes.filter(FILTROS.vistos).length;
   const pulados = filmes.filter(FILTROS.pulados).length;
   const pct = (vistos / filmes.length).toLocaleString("pt-BR",
     { style: "percent", maximumFractionDigits: 1 });
-  resumo.replaceChildren(criar("strong", "", vistos),
-    ` de ${filmes.length} filmes assistidos (${pct})${pulados ? ` · ${pulados} ${pulados === 1 ? "pulado" : "pulados"}` : ""}`);
+  const textoPulados = pulados ? ` · ${pulados} ${pulados === 1 ? "pulado" : "pulados"}` : "";
+  $("#resumo").replaceChildren(criar("strong", "", vistos),
+    ` de ${filmes.length} filmes assistidos (${pct})${textoPulados}`);
   const agora = filmes.filter((f) => f.status === "assistindo").map((f) => f.filme);
-  const avisoAgora = document.querySelector("#agora");
-  avisoAgora.hidden = !agora.length;
-  avisoAgora.replaceChildren("▶ Assistindo agora: ", criar("strong", "", agora.join(", ")));
-  document.querySelector("#trilha").replaceChildren(
-    ...filmes.map((f) => criar("i", f.status)));
+  $("#agora").hidden = !agora.length;
+  $("#agora").replaceChildren("▶ Assistindo agora: ", criar("strong", "", agora.join(", ")));
+  $("#trilha").replaceChildren(...filmes.map((f) => criar("i", f.status)));
+}
+
+// O título ocupa toda a largura: uma linha em telas largas, duas nas estreitas.
+let larguraTitulo = 0;
+function ajustarTitulo(forcar = false) {
+  const h1 = $("#titulo");
+  const largura = h1.clientWidth;
+  const texto = estado.pagina?.titulo;
+  if (!texto || !largura || (largura === larguraTitulo && !forcar)) return;
+  larguraTitulo = largura;
+  let linhas = [texto];
+  if (largura < 640) {
+    const palavras = texto.split(" ");
+    let corte = 1;
+    while (corte < palavras.length - 1 &&
+           palavras.slice(0, corte).join(" ").length < texto.length / 3) corte++;
+    linhas = [palavras.slice(0, corte).join(" "), palavras.slice(corte).join(" ")].filter(Boolean);
+  }
+  h1.setAttribute("aria-label", texto);
+  h1.replaceChildren(...linhas.map((l) => criar("span", "", l)));
+  for (const span of h1.children) {
+    // A largura das letras não cresce de forma exata, então a segunda volta corrige a primeira.
+    let tamanho = 48;
+    for (let volta = 0; volta < 3; volta++) {
+      span.style.fontSize = `${tamanho}px`;
+      tamanho *= (largura - 1) / span.getBoundingClientRect().width;
+    }
+    span.style.fontSize = `${tamanho}px`;
+  }
+}
+new ResizeObserver(() => ajustarTitulo()).observe($("#titulo"));
+
+/* ---------- Perfil ---------- */
+
+function avatar(perfil, tamanho = "") {
+  const el = criar("span", `avatar ${tamanho}`);
+  if (perfil?.foto) {
+    const img = criar("img");
+    img.src = perfil.foto;
+    img.alt = "";
+    el.append(img);
+  } else {
+    el.textContent = (perfil?.nome || "?").trim().charAt(0).toUpperCase();
+  }
+  return el;
+}
+
+async function prepararFoto(arquivo) {
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const lado = Math.min(img.naturalWidth, img.naturalHeight);
+    const tela = criar("canvas");
+    tela.width = tela.height = 320;
+    tela.getContext("2d").drawImage(img, (img.naturalWidth - lado) / 2,
+      (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 320, 320);
+    return tela.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function cartaoPerfil(uid, perfil, meu) {
+  const cartao = criar("section", "cartao");
+  const dados = criar("div", "quem");
+  dados.append(criar(meu ? "h1" : "h3", "", perfil.nome), criar("p", "", perfil.email));
+  if (meu && estado.admin) dados.append(criar("p", "papel", "Administrador"));
+
+  const acoesFoto = criar("div", "acoes-foto");
+  const rotulo = criar("label", "botao", perfil.foto ? "Trocar foto" : "Adicionar foto");
+  const entrada = criar("input");
+  entrada.type = "file";
+  entrada.accept = "image/*";
+  entrada.setAttribute("aria-label", `Escolher foto de ${perfil.nome}`);
+  entrada.onchange = async () => {
+    const [arquivo] = entrada.files;
+    entrada.value = "";
+    if (!arquivo) return;
+    avisar("Preparando a foto…");
+    let foto;
+    try {
+      foto = await prepararFoto(arquivo);
+    } catch {
+      avisar("Não foi possível abrir essa imagem. Tente uma foto JPG ou PNG.");
+      return;
+    }
+    acoes.salvarFoto(uid, foto);
+  };
+  rotulo.append(entrada);
+  acoesFoto.append(rotulo);
+  if (perfil.foto) {
+    const remover = criar("button", "botao secundario", "Remover foto");
+    remover.type = "button";
+    remover.onclick = () => {
+      if (confirm(`Remover a foto de ${perfil.nome}?`)) acoes.salvarFoto(uid, "");
+    };
+    acoesFoto.append(remover);
+  }
+  dados.append(acoesFoto);
+  cartao.append(avatar(perfil, "grande"), dados);
+  return cartao;
+}
+
+function meuPerfil() {
+  const { usuario, perfis } = estado;
+  return perfis[usuario.uid] ??
+    { nome: usuario.displayName || usuario.email || "Perfil", email: usuario.email || "", foto: "" };
+}
+
+function mostrarPerfil() {
+  const tela = $("#perfil");
+  tela.replaceChildren(cartaoPerfil(estado.usuario.uid, meuPerfil(), true));
+  if (!estado.admin) return;
+  const outros = Object.entries(estado.perfis).filter(([uid]) => uid !== estado.usuario.uid);
+  tela.append(criar("h2", "", "Outros perfis"));
+  if (outros.length) tela.append(...outros.map(([uid, p]) => cartaoPerfil(uid, p, false)));
+  else tela.append(criar("p", "nenhum", "Quem entrar no site pela primeira vez aparece aqui."));
+}
+
+/* ---------- Telas ---------- */
+
+function mostrarTela() {
+  const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes);
+  const tela = location.hash === "#perfil" ? "perfil" : "home";
+  document.body.classList.toggle("dentro", dentro);
+  $("#topo").hidden = !dentro;
+  $("#porta").hidden = dentro;
+  for (const nome of ["home", "perfil"]) $(`#${nome}`).hidden = !dentro || nome !== tela;
+  for (const el of document.querySelectorAll("[data-tela]")) {
+    if (el.dataset.tela === tela) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  }
+  document.title = !dentro ? "Área restrita" : tela === "perfil" ? "Perfil" : "Maratona";
+  return dentro;
 }
 
 function atualizar() {
+  if (!mostrarTela()) return;
   const foco = document.activeElement?.dataset?.chave;
-  filmes = base.map((f) => {
-    const s = salvos[f.numero];
-    return s ? { ...f, status: s.status, notaDela: s.nota } : f;
+  filmes = estado.pagina.filmes.map((f) => {
+    const e = estado.edicoes[f.numero];
+    return e ? { ...f, status: e.status, notaDela: e.nota } : f;
   });
-  document.body.classList.toggle("editando", Boolean(gravar));
-  cabecalho();
-  mostrar();
-  if (foco) document.querySelector(`[data-chave="${foco}"]`)?.focus({ preventScroll: true });
+  const perfil = meuPerfil();
+  $("#conta-avatar").replaceChildren(avatar(perfil));
+  $("#conta-nome").textContent = perfil.nome.split(" ")[0];
+  $("#rodape").textContent = estado.pagina.rodape;
+  mostrarResumo();
+  mostrarLista();
+  mostrarPerfil();
+  ajustarTitulo(true);
+  if (foco) $(`[data-chave="${foco}"]`)?.focus({ preventScroll: true });
 }
 
 function fechar() {
-  base = [];
-  salvos = {};
+  estado = vazio();
+  acoes = {};
   filmes = [];
-  gravar = null;
-  conteudo.hidden = true;
-  porta.hidden = false;
-  document.title = "Área restrita";
-  for (const id of ["titulo", "resumo", "trilha", "agora", "lista", "rodape"]) {
-    document.getElementById(id).replaceChildren();
-  }
+  larguraTitulo = 0;
+  for (const id of ["titulo", "resumo", "trilha", "agora", "lista", "rodape", "perfil",
+    "conta-avatar", "conta-nome"]) $(`#${id}`).replaceChildren();
+  mostrarTela();
 }
+
+const fecharMenus = (exceto) => {
+  for (const m of document.querySelectorAll(".menu[open]")) if (m !== exceto) m.open = false;
+};
+document.addEventListener("click", (e) => {
+  fecharMenus(e.target.closest(".submenu") ? null : e.target.closest(".menu"));
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const aberto = $(".menu[open]");
+  fecharMenus();
+  aberto?.querySelector("summary").focus();
+});
+addEventListener("hashchange", () => {
+  if (mostrarTela()) { ajustarTitulo(); scrollTo(0, 0); }
+});
+$(".filtros").addEventListener("change", mostrarLista);
+
+/* ---------- Firebase ---------- */
 
 async function iniciar() {
   const [{ initializeApp }, auth, fs] = await Promise.all(
@@ -177,85 +374,106 @@ async function iniciar() {
   const app = initializeApp(FIREBASE);
   const sessao = auth.getAuth(app);
   const db = fs.getFirestore(app);
-  let assinaturas = [];
+  let encerrar = () => {};
 
-  async function salvar(f, status, nota) {
-    aviso.textContent = "Salvando…";
+  async function gravar(promessa, ok, falha) {
+    avisar("Salvando…");
     try {
-      await fs.setDoc(fs.doc(db, "filmes", String(f.numero)), { status, nota });
-      aviso.textContent = `${f.filme}: salvo`;
-    } catch {
-      aviso.textContent = `Não foi possível salvar ${f.filme}. Tente de novo.`;
+      await promessa;
+      avisar(ok, true);
+    } catch (erro) {
+      avisar(erro.code === "permission-denied" ? `${falha} Permissão negada pelo Firebase.` : `${falha} Tente de novo.`);
     }
   }
 
-  function abrir() {
-    let pagina, edicoes;
-    const encerrar = () => { assinaturas.forEach((parar) => parar()); assinaturas = []; };
+  function abrir(usuario) {
+    const meu = estado = { ...vazio(), usuario };
+    const atual = () => estado === meu;
+    let assinaturas = [];
+    const parar = () => { assinaturas.forEach((p) => p()); assinaturas = []; };
     const falhou = (erro) => {
-      encerrar();
+      if (!atual()) return;
+      parar();
       fechar();
-      aviso.textContent = erro.code === "permission-denied"
+      avisar(erro.code === "permission-denied"
         ? "Esta conta não tem acesso. Saia e entre com uma conta autorizada."
-        : "Não foi possível carregar o conteúdo. Recarregue a página.";
+        : "Não foi possível carregar o conteúdo. Recarregue a página.");
     };
-    const pronto = () => {
-      if (!pagina || !edicoes) return;
-      const primeira = !gravar;
-      base = pagina.filmes;
-      salvos = edicoes;
-      gravar = salvar;
-      document.title = "Maratona";
-      document.querySelector("#titulo").textContent = pagina.titulo;
-      document.querySelector("#rodape").textContent = pagina.rodape;
-      porta.hidden = true;
-      conteudo.hidden = false;
-      if (primeira) aviso.textContent = "Toque nas estrelas para dar a nota.";
-      atualizar();
+    // Perfis, pôsteres e administração são extras: se falharem, a lista continua funcionando.
+    const extra = (promessa, usar) => promessa.then((r) => {
+      if (atual()) { usar(r); atualizar(); }
+    }).catch(() => {});
+
+    acoes = {
+      salvarFilme: (f, status, nota) => gravar(
+        fs.setDoc(fs.doc(db, "filmes", String(f.numero)), { status, nota }),
+        `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`),
+      salvarFoto: (uid, foto) => gravar(
+        fs.updateDoc(fs.doc(db, "perfis", uid), { foto }),
+        foto ? "Foto salva" : "Foto removida", "Não foi possível salvar a foto."),
     };
-    aviso.textContent = "Carregando…";
-    assinaturas = [
+    avisar("Carregando…");
+
+    assinaturas.push(
       fs.onSnapshot(fs.doc(db, "conteudo", "maratona"), (d) => {
-        if (!d.exists()) { aviso.textContent = "A lista ainda não foi importada."; return; }
-        pagina = d.data();
-        pronto();
+        if (!d.exists()) { avisar("A lista ainda não foi importada."); return; }
+        meu.pagina = d.data();
+        if (meu.edicoes) avisar("");
+        atualizar();
       }, falhou),
       fs.onSnapshot(fs.collection(db, "filmes"), (docs) => {
-        edicoes = {};
-        docs.forEach((d) => { edicoes[d.id] = d.data(); });
-        pronto();
+        const primeira = !meu.edicoes;
+        meu.edicoes = {};
+        docs.forEach((d) => { meu.edicoes[d.id] = d.data(); });
+        if (primeira && meu.pagina) avisar("");
+        atualizar();
       }, falhou),
-    ];
-    return encerrar;
+      fs.onSnapshot(fs.collection(db, "perfis"), (docs) => {
+        meu.perfis = {};
+        docs.forEach((d) => { meu.perfis[d.id] = d.data(); });
+        atualizar();
+      }, () => {}),
+    );
+    for (const parte of ["posteres-1", "posteres-2"]) {
+      extra(fs.getDoc(fs.doc(db, "conteudo", parte)), (d) => {
+        if (d.exists()) Object.assign(meu.posteres, d.data().imagens);
+      });
+    }
+    // Só o administrador consegue ler este endereço.
+    extra(fs.getDoc(fs.doc(db, "admin", "painel")), () => { meu.admin = true; });
+    const perfil = fs.doc(db, "perfis", usuario.uid);
+    fs.getDoc(perfil).then((d) => d.exists() || fs.setDoc(perfil, {
+      nome: (usuario.displayName || usuario.email).slice(0, 60), email: usuario.email, foto: "",
+    })).catch(() => {});
+    return parar;
   }
 
-  let encerrar = () => {};
   auth.onAuthStateChanged(sessao, (usuario) => {
     encerrar();
+    encerrar = () => {};
     fechar();
-    entrar.hidden = Boolean(usuario);
-    sair.hidden = !usuario;
-    aviso.textContent = "";
-    if (usuario) encerrar = abrir();
+    $("#entrar").hidden = Boolean(usuario);
+    $("#trocar").hidden = !usuario;
+    avisar("");
+    if (usuario) encerrar = abrir(usuario);
   });
 
-  entrar.onclick = async () => {
-    aviso.textContent = "";
+  $("#entrar").onclick = async () => {
+    avisar("");
     try {
       const google = new auth.GoogleAuthProvider();
       google.setCustomParameters({ prompt: "select_account" });
       await auth.signInWithPopup(sessao, google);
     } catch (erro) {
       if (["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(erro.code)) return;
-      aviso.textContent = erro.code === "auth/popup-blocked"
+      avisar(erro.code === "auth/popup-blocked"
         ? "O navegador bloqueou a janela de login. Libere os pop-ups e tente de novo."
-        : `Não foi possível entrar (${erro.code}).`;
+        : `Não foi possível entrar (${erro.code}).`);
     }
   };
-  sair.onclick = () => auth.signOut(sessao);
+  for (const botao of document.querySelectorAll(".sair")) {
+    botao.onclick = () => auth.signOut(sessao);
+  }
 }
 
-document.querySelector(".filtros").addEventListener("change", mostrar);
-iniciar().catch(() => {
-  aviso.textContent = "Não foi possível carregar o site. Recarregue a página.";
-});
+iniciar().catch(() => avisar("Não foi possível carregar o site. Recarregue a página."));
