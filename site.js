@@ -51,7 +51,7 @@ const vazio = () => ({
   jogo: null,       // jogo de adivinhar o filme: lista, partida de hoje, pontos e treino
   filmeDoDia: undefined, // sugestão do dia; null se a busca falhou
   emAlta: undefined, // filmes e séries do dia no TMDB; null se a busca falhou
-  avaliacoes: {},   // minhas avaliações individuais, pelo número do filme no TMDB
+  avaliacoes: {},   // minhas avaliações individuais, pelo número no TMDB
   faltaAvaliacoes: false,
   avaliando: null,  // rascunho de nota e comentário na página do filme
   fichas: {},       // dados de filmes já buscados no TMDB
@@ -248,7 +248,7 @@ function filmesDe(fonte) {
     }
   }
   for (const [id, a] of Object.entries(fonte.avaliacoes ?? {})) {
-    const tmdb = Number(id);
+    const tmdb = ehSerie(id) ? id : Number(id);
     const { nome, ano, poster } = limparItem({ ...a, id });
     const base = mapa.get(tmdb) ?? { lista: null, numero: id, ordem: "", tmdb, filme: nome, lancamento: ano, poster, status: "visto" };
     mapa.set(tmdb, { ...base, status: a.nota == null ? base.status : "visto", notaDela: a.nota ?? (base.lista ? base.notaDela : null) ?? null,
@@ -352,7 +352,7 @@ const LARGURA_MINI = "3.5rem";
 function limparItem(i) {
   const serve = (texto, formato) => typeof texto === "string" && formato.test(texto);
   const limpo = { id: i.id, nome: String(i.nome ?? "").trim().slice(0, 120) };
-  if (Number.isInteger(i.tmdb)) limpo.tmdb = i.tmdb;
+  if (Number.isInteger(i.tmdb) || serve(i.tmdb, /^tv-\d{1,9}$/)) limpo.tmdb = i.tmdb;
   if (serve(i.ano, /^\d{4}$/)) limpo.ano = i.ano;
   if (serve(i.poster, /^\/[\w-]+\.(jpg|png)$/)) limpo.poster = i.poster;
   if (serve(i.trailer, /^[\w-]{6,20}$/)) limpo.trailer = i.trailer;
@@ -372,9 +372,22 @@ async function tmdb(caminho, parametros = {}, chave = estado.tmdb) {
   return resposta.json();
 }
 
+// Filmes e séries têm numerações separadas no TMDB. Aqui dentro, o número da série leva "tv-" na frente.
+const ehSerie = (chave) => String(chave).startsWith("tv-");
+const numeroDe = (chave) => Number(String(chave).replace("tv-", ""));
+// Endereço da página de um filme ou de uma série; com `uid`, a avaliação daquela pessoa.
+function paginaDe(chave, uid) {
+  const tipo = ehSerie(chave) ? "serie" : "filme";
+  return uid ? `#amigo/${encodeURIComponent(uid)}/${tipo}-${numeroDe(chave)}` : `#${tipo}/${numeroDe(chave)}`;
+}
+
 const doTmdb = (f) => ({ tmdb: f.id, nome: f.title, ano: (f.release_date ?? "").slice(0, 4), poster: f.poster_path, sinopse: f.overview });
 const buscarFilmes = async (texto) => (await tmdb("search/movie", { query: texto, include_adult: "false" }))
   .results.slice(0, 8).map(doTmdb);
+const serieDoTmdb = (d) => ({ ...doTmdb(d), tmdb: `tv-${d.id}`, nome: d.name, ano: (d.first_air_date ?? "").slice(0, 4) });
+const buscarTudo = async (texto) => (await tmdb("search/multi", { query: texto, include_adult: "false" }))
+  .results.filter((r) => r.media_type === "movie" || r.media_type === "tv").slice(0, 10)
+  .map((r) => (r.media_type === "tv" ? serieDoTmdb(r) : doTmdb(r)));
 
 // Trailer em português quando existe; senão, em inglês.
 async function buscarTrailer(id) {
@@ -669,17 +682,17 @@ function linhaFilme(f, href, detalhe) {
 function pesquisaHome() {
   return pesquisaTmdb("home", (f) => {
     const nota = filmesDe(estado).find((m) => m.tmdb === f.tmdb)?.notaDela;
-    return linhaFilme({ ...f, notaDela: nota }, `#filme/${f.tmdb}`, f.ano ?? "Sem data");
-  });
+    return linhaFilme({ ...f, notaDela: nota }, paginaDe(f.tmdb), [ehSerie(f.tmdb) && "Série", f.ano ?? "Sem data"].filter(Boolean).join(" · "));
+  }, undefined, true);
 }
 
 // Busca no TMDB enquanto a pessoa digita. `linha` desenha cada filme; `antes`, o que aparece com o campo vazio.
-function pesquisaTmdb(chave, linha, antes = () => []) {
+function pesquisaTmdb(chave, linha, antes = () => [], comSeries = false) {
   let buscado = null;
   let resultados = [];
   let espera;
   let vez = 0;
-  return pesquisa(chave, "Pesquisar filme", "Digite o nome do filme", (texto, aviso, achados) => {
+  return pesquisa(chave, comSeries ? "Pesquisar filme ou série" : "Pesquisar filme", comSeries ? "Digite o nome" : "Digite o nome do filme", (texto, aviso, achados) => {
     const mostrar = () => achados.replaceChildren(...(texto.length < 2 ? antes() : resultados.map(linha)));
     if (texto === buscado) { mostrar(); return; }
     clearTimeout(espera);
@@ -689,10 +702,10 @@ function pesquisaTmdb(chave, linha, antes = () => []) {
       buscado = texto;
       aviso.textContent = "Buscando…";
       try {
-        const novos = (await buscarFilmes(texto)).map((f) => limparItem({ ...f, id: "" }));
+        const novos = (await (comSeries ? buscarTudo : buscarFilmes)(texto)).map((f) => limparItem({ ...f, id: "" }));
         if (minha !== vez) return;
         resultados = novos;
-        aviso.textContent = novos.length ? "" : `Nenhum filme encontrado com “${texto}”.`;
+        aviso.textContent = novos.length ? "" : `${comSeries ? "Nada" : "Nenhum filme"} encontrado com “${texto}”.`;
       } catch (erro) {
         if (minha !== vez) return;
         resultados = [];
@@ -707,7 +720,7 @@ function pesquisaTmdb(chave, linha, antes = () => []) {
 // Pesquisa dentro de um perfil, meu ou de um amigo. Não depende do TMDB.
 function secaoAvaliacoes(uid) {
   const meu = uid === estado.usuario.uid;
-  const caixa = pesquisa(uid, meu ? "Pesquisar no seu perfil" : `Pesquisar no perfil de ${nomeDe(uid)}`, "Digite o nome do filme", (texto, aviso, achados) => {
+  const caixa = pesquisa(uid, meu ? "Pesquisar no seu perfil" : `Pesquisar no perfil de ${nomeDe(uid)}`, "Digite o nome do filme ou da série", (texto, aviso, achados) => {
     const todos = filmesDe(meu ? estado : estado.visita);
     const simples = (t) => semAcento(t).toLowerCase();
     const lista = texto
@@ -715,17 +728,16 @@ function secaoAvaliacoes(uid) {
         .sort((a, b) => (b.notaDela != null) - (a.notaDela != null) || a.filme.localeCompare(b.filme, "pt-BR")).slice(0, 20)
       : todos.filter((f) => f.avaliado).sort((a, b) => b.avaliado - a.avaliado).slice(0, 3);
     aviso.textContent = lista.length ? (texto ? "" : "Últimas avaliações")
-      : texto ? (meu ? `O filme “${texto}” não está no seu perfil.` : `O filme “${texto}” não está no perfil de ${nomeDe(uid)}.`)
-        : meu ? "Pesquise um filme na Home para dar uma nota e escrever um comentário." : `${nomeDe(uid)} ainda não avaliou filmes um a um.`;
-    const base = meu ? "" : `amigo/${encodeURIComponent(uid)}/`;
+      : texto ? (meu ? `“${texto}” não está no seu perfil.` : `“${texto}” não está no perfil de ${nomeDe(uid)}.`)
+        : meu ? "Pesquise um filme ou uma série na Home para dar uma nota e escrever um comentário." : `${nomeDe(uid)} ainda não avaliou nenhum título.`;
     achados.replaceChildren(...lista.map((f) => linhaFilme(f,
-      f.tmdb ? `#${meu ? "filme/" : `${base}filme-`}${f.tmdb}` : `#${meu ? "lista/" : base}${f.lista}`,
-      [f.lancamento, f.notaDela == null ? ROTULOS[f.status] : null].filter(Boolean).join(" · "))));
+      f.tmdb ? paginaDe(f.tmdb, meu ? null : uid) : `#${meu ? "lista/" : `amigo/${encodeURIComponent(uid)}/`}${f.lista}`,
+      [ehSerie(f.tmdb) && "Série", f.lancamento, f.notaDela == null ? ROTULOS[f.status] : null].filter(Boolean).join(" · "))));
   });
   return compor("section", "amigos", criar("h2", "", "Notas e comentários"), caixa);
 }
 
-const ehFilme = (sub) => /^filme-\d{1,9}$/.test(sub ?? "");
+const ehFilme = (sub) => /^(filme|serie)-\d{1,9}$/.test(sub ?? "");
 
 const duracao = (min) => (min > 0 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : "");
 
@@ -735,9 +747,6 @@ const dolares = (v) => {
   return `US$ ${valor.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${valor < 2 ? um : varios}`.trim();
 };
 
-// Filmes e séries têm numerações separadas no TMDB. Nas buscas guardadas, a série leva "tv-" na frente.
-const ehSerie = (chave) => String(chave).startsWith("tv-");
-const numeroDe = (chave) => Number(String(chave).replace("tv-", ""));
 const SITUACAO = { "Returning Series": "Em exibição", Ended: "Encerrada", Canceled: "Cancelada", "In Production": "Em produção", Planned: "Planejada", Pilot: "Piloto" };
 
 // O que vai no painel ao lado do filme ou da série.
@@ -978,7 +987,7 @@ function fichaDe(id) {
     meu.fichas[id] = undefined;
     const serie = ehSerie(id);
     tmdb(`${serie ? "tv" : "movie"}/${numeroDe(id)}`, { append_to_response: `videos,credits,${serie ? "content_ratings" : "release_dates"},watch/providers`, include_video_language: "pt,en" }).then((d) => {
-      const base = serie ? { ...doTmdb(d), nome: d.name, ano: (d.first_air_date ?? "").slice(0, 4) } : doTmdb(d);
+      const base = serie ? serieDoTmdb(d) : doTmdb(d);
       meu.fichas[id] = { ...limparItem({ ...base, id, trailer: escolherTrailer(d.videos?.results ?? []) }),
         extras: [duracao(d.runtime), (d.genres ?? []).slice(0, 3).map((g) => String(g.name)).join(", ")].filter(Boolean),
         detalhes: detalhesDe(d, serie) };
@@ -996,14 +1005,14 @@ function mostrarFilme() {
   const { visita } = estado;
   const { id: parte, sub } = rota();
   const id = visita ? Number(sub.slice(6)) : /^\d{1,9}$/.test(parte ?? "") ? Number(parte) : 0;
-  const serie = !visita && rota().nome === "serie";
+  const serie = visita ? sub.startsWith("serie-") : rota().nome === "serie";
   const chave = serie ? `tv-${id}` : id;
-  const marcado = serie ? undefined : filmesDe(visita ?? estado).find((f) => f.tmdb === id);
+  const marcado = filmesDe(visita ?? estado).find((f) => f.tmdb === chave);
   const ficha = id ? fichaDe(chave) : null;
   const dados = ficha && ficha !== "erro" ? ficha
     : marcado && { nome: marcado.filme, ano: marcado.lancamento, poster: marcado.poster, sinopse: marcado.sinopse, trailer: marcado.trailer, extras: [] };
   tela.replaceChildren(visita ? elo("trailer", `← Perfil de ${nomeDe(visita.uid)}`, `#amigo/${encodeURIComponent(visita.uid)}`)
-    : elo("trailer", serie ? "← Voltar para a Home" : "← Pesquisar outro filme", "#home"));
+    : elo("trailer", serie ? "← Pesquisar outro título" : "← Pesquisar outro filme", "#home"));
   if (!dados) {
     tela.append(criar("p", "nenhum", ficha === null ? (serie ? "Série não encontrada." : "Filme não encontrado.")
       : ficha === "erro" ? `Não foi possível carregar ${serie ? "a série" : "o filme"} agora. Recarregue a página.`
@@ -1033,8 +1042,7 @@ function mostrarFilme() {
     criar("p", "sinopse-filme", dados.sinopse || (serie ? "Esta série ainda não tem sinopse em português." : "Este filme ainda não tem sinopse em português.")));
   if (dados.trailer) info.append(linkTrailer({ trailer: dados.trailer, filme: dados.nome }));
   const pagina = compor("div", "pagina-filme", compor("div", "", compor("div", "ficha", poster, info),
-    serie ? criar("p", "nenhum", "As notas e os comentários são só para filmes por enquanto.")
-      : visita ? avaliacaoDoAmigo(marcado, id) : minhaAvaliacao({ ...dados, tmdb: id }, marcado)));
+    visita ? avaliacaoDoAmigo(marcado, chave) : minhaAvaliacao({ ...dados, tmdb: chave }, marcado)));
   if (dados.detalhes) {
     const { streaming, alugar } = dados.detalhes;
     const links = streaming.length || alugar.length ? streamingsDe(chave) : [];
@@ -1067,10 +1075,10 @@ function ingresso(f, uid) {
 function avaliacaoDoAmigo(f, id) {
   const { uid } = estado.visita;
   const secao = compor("section", "amigos", compor("h2", "", compor("span", "", "Avaliação de ", pessoa(uid))));
-  if (!f) secao.append(criar("p", "nenhum", `Este filme não está no perfil de ${nomeDe(uid)}.`));
+  if (!f) secao.append(criar("p", "nenhum", `${ehSerie(id) ? "Esta série" : "Este filme"} não está no perfil de ${nomeDe(uid)}.`));
   else if (f.notaDela == null && !f.comentario) secao.append(criar("p", "nenhum", `${nomeDe(uid)} ainda não deu nota nem comentou. Status: ${ROTULOS[f.status]}.`));
   else secao.append(ingresso(f, uid));
-  secao.append(elo("trailer", "Ver a minha avaliação", `#filme/${id}`));
+  secao.append(elo("trailer", "Ver a minha avaliação", paginaDe(id)));
   return secao;
 }
 
@@ -1091,7 +1099,7 @@ function minhaAvaliacao(dados, marcado) {
       atualizar();
       $('[data-chave="comentario"]')?.focus();
     }), acionar("botao secundario", "Apagar avaliação", () => {
-      if (confirm(`Apagar a sua avaliação de ${dados.nome}? As notas nas suas listas continuam.`)) acoes.apagarAvaliacao(dados);
+      if (confirm(`Apagar a sua avaliação de ${dados.nome}?${ehSerie(dados.tmdb) ? "" : " As notas nas suas listas continuam."}`)) acoes.apagarAvaliacao(dados);
     }));
     secao.append(ingresso(marcado, estado.usuario.uid), botoes);
     return secao;
@@ -1104,7 +1112,7 @@ function minhaAvaliacao(dados, marcado) {
   comentario.rows = 4;
   comentario.maxLength = 1000;
   comentario.value = r.comentario;
-  comentario.placeholder = "O que você achou do filme?";
+  comentario.placeholder = `O que você achou ${ehSerie(dados.tmdb) ? "da série" : "do filme"}?`;
   comentario.dataset.chave = "comentario";
   comentario.oninput = () => { r.comentario = comentario.value; estado.avaliando = r; };
   const salvar = criar("button", "botao", "Salvar avaliação");
@@ -1418,7 +1426,7 @@ function mostrarHome() {
   const ul = criar("ul", "melhores");
   ul.append(...melhores.map((f) => {
     const li = criar("li");
-    const a = elo("", undefined, f.tmdb ? `#filme/${f.tmdb}` : `#lista/${f.lista}`);
+    const a = elo("", undefined, f.tmdb ? paginaDe(f.tmdb) : `#lista/${f.lista}`);
     a.append(capa(f, "13rem"), criar("strong", "", f.filme), estrelasDe(f.notaDela));
     li.append(a);
     return li;
@@ -2072,7 +2080,7 @@ function mostrarCapa() {
     const linha = (f) => linhaFilme({ ...f, comentario: "" }, `#capa/${f.tmdb}`, f.ano ?? "Sem data");
     tela.append(criar("h1", "", "Escolher capa"), criar("p", "nenhum", "Pesquise um filme e escolha uma das artes dele."),
       pesquisaTmdb("capa", linha, () => {
-        const favoritos = filmesDe(estado).filter((f) => f.tmdb && f.notaDela >= 4).sort((a, b) => b.notaDela - a.notaDela).slice(0, 6);
+        const favoritos = filmesDe(estado).filter((f) => f.tmdb && !ehSerie(f.tmdb) && f.notaDela >= 4).sort((a, b) => b.notaDela - a.notaDela).slice(0, 6);
         return favoritos.length ? [criar("li", "dica-achados", "Os que você mais gostou"), ...favoritos.map((f) => linhaFilme({ ...f, comentario: "" }, `#capa/${f.tmdb}`))] : [];
       }));
     return;
