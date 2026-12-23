@@ -20,7 +20,9 @@ RECUSADOS = re.compile(r"\bfinal explicado\b|\bexplicado:|^\d+ (filmes|series)\b
 HEROIS = re.compile(r"\b(marvel|mcu|vingador(es)?|avengers|homem de ferro|capitao america|thor|hulk|viuva negra|pantera negra|homem[- ]aranha|"
                     r"spider[- ]man|guardioes da galaxia|doutor estranho|doutor destino|doomsday|wolverine|deadpool|x-men|quarteto fantastico|loki|"
                     r"wandavision|feiticeira escarlate|demolidor|justiceiro|thunderbolts|thanos|homem-formiga|gaviao arqueiro|cavaleiro da lua|"
-                    r"shang-chi|eternos|kevin feige|guerras secretas|venom)\b")
+                    r"shang-chi|eternos|kevin feige|guerras secretas|venom|"
+                    r"dc studios|dcu|james gunn|batman|superman|supergirl|coringa|arlequina|mulher[- ]maravilha|liga da justica|lanternas? verdes?|lanterns|"
+                    r"aquaman|the flash|shazam|pacificador|peacemaker|esquadrao suicida|cara-de-barro|clayface|super-herois?)\b")
 VAZIAS = set("a o as os um uma de da do das dos e em no na nos nas para pra por com sem que se ao aos sobre como mais novo nova novos novas "
              "filme filmes serie series confira assista veja ganha trailer the of and".split())
 QUANTAS = 12

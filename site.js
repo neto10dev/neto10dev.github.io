@@ -20,17 +20,18 @@ const FILTROS = {
 };
 const NOTAS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 const NOME_VALIDO = /^[A-Za-z0-9]+([ ._-][A-Za-z0-9]+)*$/;
-const PRINCIPAL = "maratona";      // a lista que todo mundo já tem no perfil
+const PRINCIPAL = "maratona";      // lista guardada à parte, que só existe no perfil de duas pessoas
 const ID_LISTA = /^[A-Za-z0-9]{20}$/;
 const ID_ITEM = /^i[a-z0-9]{8}$/;
 const MAX_ITENS = 200;
 const $ = (seletor) => document.querySelector(seletor);
 
 const vazio = () => ({
-  usuario: null, admin: false, pagina: null, edicoes: null, posteres: {}, perfis: {}, abertas: new Set(),
+  usuario: null, daMaratona: null, admin: false, pagina: null, edicoes: null, posteres: {}, perfis: {}, abertas: new Set(),
   dei: [],          // quem pode ver a minha lista
   faltaImportar: false,
   acessos: {},      // pedidos de acesso; só o administrador recebe
+  acessosLidos: false,
   faltaRegra: false,
   recebi: [],       // de quem eu posso ver a lista
   minhas: null,     // listas do meu perfil: favorita, fora, editada e as notas de cada uma
@@ -181,6 +182,14 @@ function festejar(nome) {
 
 /* ---------- Listas ---------- */
 
+// A maratona é de duas pessoas só. Sobre mim, o próprio acesso responde; sobre os outros, a lista de donos.
+function temMaratona(uid) {
+  if (uid === estado.usuario.uid && estado.daMaratona !== null) return estado.daMaratona;
+  const { donos } = estado.pagina;
+  return Array.isArray(donos) && donos.includes(uid);
+}
+const donoDe = (fonte) => fonte.uid ?? fonte.usuario.uid;
+
 // Junta os títulos de uma lista com as notas de uma pessoa (eu ou o amigo visitado).
 function montarLista(id, fonte) {
   const minha = fonte.minhas?.[id];
@@ -211,13 +220,21 @@ function montarLista(id, fonte) {
 function listasDe(fonte) {
   const minhas = fonte.minhas ?? {};
   const quando = (id) => (minhas[id]?.editada === null ? Infinity : minhas[id]?.editada?.toMillis() ?? 0);
-  return [...new Set([PRINCIPAL, ...Object.keys(minhas)])].filter((id) => !minhas[id]?.fora)
+  const ids = Object.keys(minhas).filter((id) => id !== PRINCIPAL);
+  if (temMaratona(donoDe(fonte))) ids.unshift(PRINCIPAL);
+  return ids.filter((id) => !minhas[id]?.fora)
     .sort((a, b) => quando(b) - quando(a)).map((id) => montarLista(id, fonte));
 }
 
 // Todos os filmes de um perfil, sem repetir: os das listas e os avaliados um a um.
 function filmesDe(fonte) {
   const mapa = new Map();
+  // Quem marcou filmes na maratona quando ela era de todos não perde o que assistiu nem as notas.
+  if (!temMaratona(donoDe(fonte))) {
+    for (const f of montarLista(PRINCIPAL, fonte).itens) {
+      if (f.tmdb && f.status === "visto") mapa.set(f.tmdb, { ...f, lista: null, ordem: "" });
+    }
+  }
   for (const l of listasDe(fonte)) {
     for (const f of l.itens) {
       const chave = f.tmdb || `${f.lista}/${f.numero}`;
@@ -229,7 +246,7 @@ function filmesDe(fonte) {
     const tmdb = Number(id);
     const { nome, ano, poster } = limparItem({ ...a, id });
     const base = mapa.get(tmdb) ?? { lista: null, numero: id, ordem: "", tmdb, filme: nome, lancamento: ano, poster, status: "visto" };
-    mapa.set(tmdb, { ...base, status: a.nota == null ? base.status : "visto", notaDela: a.nota ?? base.notaDela ?? null,
+    mapa.set(tmdb, { ...base, status: a.nota == null ? base.status : "visto", notaDela: a.nota ?? (base.lista ? base.notaDela : null) ?? null,
       comentario: String(a.comentario ?? ""), avaliado: a.editada?.toMillis() ?? Infinity });
   }
   return [...mapa.values()];
@@ -292,9 +309,9 @@ function mostrarListas() {
   if (estado.faltaListas) tela.append(avisoRegras());
   else topo.append(elo("botao", "+ Criar lista", "#nova"));
   const secao = secaoListas("Da editada mais recentemente para a mais antiga", listasDe(estado),
-    "Nenhuma lista no seu perfil. Crie uma ou abra o link que alguém enviou.");
+    "Você ainda não tem listas. Crie a primeira ou abra o link que alguém enviou.");
   tela.append(secao);
-  const fora = Object.keys(estado.minhas).filter((id) => estado.minhas[id].fora).map((id) => montarLista(id, estado));
+  const fora = Object.keys(estado.minhas).filter((id) => estado.minhas[id].fora && (id !== PRINCIPAL || temMaratona(estado.usuario.uid))).map((id) => montarLista(id, estado));
   if (!fora.length) return;
   const tiradas = criar("section", "amigos");
   const ul = criar("ul");
@@ -937,7 +954,7 @@ function minhaAvaliacao(dados, marcado) {
 
   const r = rascunho ?? { id: dados.tmdb, nota: marcado?.notaDela ?? null, comentario: "" };
   const form = criar("form", "avaliar");
-  if (!rascunho && r.nota != null) form.append(criar("p", "nenhum", `Esta nota veio da lista ${marcado.nomeLista}.`));
+  if (!rascunho && r.nota != null) form.append(criar("p", "nenhum", marcado.nomeLista ? `Esta nota veio da lista ${marcado.nomeLista}.` : "Você já tinha dado esta nota."));
   const comentario = criar("textarea");
   comentario.rows = 4;
   comentario.maxLength = 1000;
@@ -1060,13 +1077,13 @@ function secaoNoticias() {
     trilho.scrollLeft = 0;
     conferir();
   };
-  // Começa ligado: manchete costuma entregar o final para quem está no meio da maratona.
-  const esconder = lerPreferencia(CHAVE_HEROIS) !== "nao";
+  // Começa ligado só para quem está na maratona: manchete costuma entregar o final.
+  const esconder = (lerPreferencia(CHAVE_HEROIS) ?? (temMaratona(estado.usuario.uid) ? "sim" : "nao")) === "sim";
   encher(esconder);
   noticias.trilho = trilho;
   noticias.secao = compor("section", "noticias",
     compor("div", "topo-noticias", criar("h2", "", "Notícias do dia"), compor("div", "setas", pausar, voltar, avancar)), trilho,
-    interruptor(CHAVE_HEROIS, "Esconder notícias da Marvel (evita spoiler)", esconder, (ligado) => {
+    interruptor(CHAVE_HEROIS, "Esconder notícias de super-heróis (evita spoiler)", esconder, (ligado) => {
       guardarPreferencia(CHAVE_HEROIS, ligado ? "sim" : "nao");
       encher(ligado);
     }));
@@ -1102,7 +1119,7 @@ function painelEmAlta() {
 
 /* ---------- Filme do dia ---------- */
 
-// Um filme por dia, o mesmo para todo mundo, entre os 400 mais votados do TMDB. Só repete depois de 400 dias.
+// Um filme por dia, entre os 400 mais votados do TMDB. Só repete depois de 400 dias.
 function buscarFilmeDoDia() {
   const meu = estado;
   const hoje = new Date();
@@ -1111,8 +1128,9 @@ function buscarFilmeDoDia() {
   meu.diaDoFilme = dia;
   meu.filmeDoDia = undefined;
   const sorteio = (dia * 7919) % 400;
-  // Sem os filmes do Marvel Studios (420): a sinopse poderia entregar a maratona.
-  tmdb("discover/movie", { sort_by: "vote_count.desc", "vote_average.gte": "7", include_adult: "false", without_companies: "420", page: String(Math.floor(sorteio / 20) + 1) })
+  // Quem está na maratona não recebe filmes do Marvel Studios (420): a sinopse poderia entregar a história.
+  const semSpoiler = temMaratona(meu.usuario.uid) ? { without_companies: "420" } : {};
+  tmdb("discover/movie", { sort_by: "vote_count.desc", "vote_average.gte": "7", include_adult: "false", ...semSpoiler, page: String(Math.floor(sorteio / 20) + 1) })
     .then(({ results }) => {
       const f = results[sorteio % 20] ?? results[0];
       meu.filmeDoDia = f ? { ...limparItem({ ...doTmdb(f), id: "" }), cena: limparItem({ poster: f.backdrop_path }).poster } : null;
@@ -1221,9 +1239,9 @@ function mostrarHome() {
   tela = corpo;
 
   const colunas = criar("div", "colunas");
-  const suas = secaoListas("Suas listas", listas.slice(0, 4), "Nenhuma lista no seu perfil.");
+  const suas = secaoListas("Suas listas", listas.slice(0, 4), "Você ainda não tem listas. Junte os filmes que quer ver, seja de um diretor, de uma saga ou de um gênero.");
   const links = criar("p", "links");
-  links.append(elo("trailer", "Ver todas", "#listas"), elo("trailer", "Criar lista", "#nova"));
+  links.append(...(listas.length ? [elo("trailer", "Ver todas", "#listas")] : []), elo("trailer", "Criar lista", "#nova"));
   suas.append(links);
 
   const amigos = criar("section", "amigos");
@@ -1463,8 +1481,11 @@ function abrirRenomear(id, texto) {
 function mostrarLista() {
   const { visita, minhas, faltaListas, usuario } = estado;
   const { id, sub } = rota();
-  const lista = montarLista((visita ? sub : id) ?? PRINCIPAL, visita ?? estado);
-  const tenho = lista.id === PRINCIPAL ? !minhas[PRINCIPAL]?.fora : Boolean(minhas[lista.id] && !minhas[lista.id].fora);
+  const pedida = (visita ? sub : id) ?? "";
+  const fechada = !pedida || (pedida === PRINCIPAL && !temMaratona(donoDe(visita ?? estado)));
+  const lista = fechada ? { id: "", nome: "Lista indisponível", itens: [], situacao: "sumiu" } : montarLista(pedida, visita ?? estado);
+  const minhaMaratona = lista.id === PRINCIPAL && temMaratona(usuario.uid);
+  const tenho = lista.id === PRINCIPAL ? minhaMaratona && !minhas[PRINCIPAL]?.fora : Boolean(minhas[lista.id] && !minhas[lista.id].fora);
   modo = visita ? "visita" : tenho ? "meu" : "previa";
   filmes = lista.itens;
   document.title = lista.nome;
@@ -1490,7 +1511,9 @@ function mostrarLista() {
     if (modo === "previa") cabeca.append(criar("p", "nenhum", "Adicione ao seu perfil para marcar o que já assistiu e dar as suas notas."));
     const botoes = criar("div", "acoes-foto");
     if (!faltaListas) {
-      if (!tenho) {
+      if (lista.id === PRINCIPAL && !minhaMaratona) {
+        // Visita à maratona de um amigo: dá para ver, mas não para levar.
+      } else if (!tenho) {
         botoes.append(acionar("botao", "Adicionar ao meu perfil", () => acoes.guardarLista(lista, false)));
       } else if (modo === "meu") {
         const favoritar = acionar("botao secundario", lista.favorita ? "✓ Favorita" : "Favoritar",
@@ -1506,11 +1529,13 @@ function mostrarLista() {
         if (!await copiarTexto(link)) prompt("Copie o link da lista:", link);
       });
       copiar.dataset.chave = "copiar-lista";
-      botoes.append(copiar);
+      if (lista.id !== PRINCIPAL) botoes.append(copiar);
       if (modo === "meu") {
         if (!estado.faltaConvites) {
-          botoes.append(elo("botao secundario", "Convidar amigo", `#convidar/${lista.id}`),
-            elo("botao secundario", "Criar duelo", `#desafiar/${lista.id}`));
+          if (lista.id !== PRINCIPAL) botoes.append(elo("botao secundario", "Convidar amigo", `#convidar/${lista.id}`));
+          if (lista.id !== PRINCIPAL || amigosTodos().some(temMaratona)) {
+            botoes.append(elo("botao secundario", "Criar duelo", `#desafiar/${lista.id}`));
+          }
         }
         const mais = criar("details", "menu mais-opcoes");
         const opcoes = criar("div", "submenu");
@@ -1574,13 +1599,15 @@ const amigosTodos = () => [...new Set([...estado.dei, ...estado.recebi])]
 const nomeLista = (id) => montarLista(id, estado).nome;
 const outroLado = (d) => (d.de === estado.usuario.uid ? d.para : d.de);
 const porData = ([, a], [, b]) => (b.criado?.seconds ?? Infinity) - (a.criado?.seconds ?? Infinity);
-const duelosCom = (status) => Object.entries(estado.duelos).filter(([, d]) => d.status === status).sort(porData);
+// Convite ou duelo da maratona só vale entre os donos dela.
+const vale = (c) => c.lista !== PRINCIPAL || (temMaratona(c.de) && temMaratona(c.para));
+const duelosCom = (status) => Object.entries(estado.duelos).filter(([, d]) => d.status === status && vale(d)).sort(porData);
 
 // Tudo que espera uma resposta minha (para) ou de um amigo (de).
 function pendentes(lado) {
   const meus = ([, c]) => c[lado] === estado.usuario.uid;
   return [
-    ...Object.entries(estado.convites).filter(meus).sort(porData).map(([id, c]) => ({ ...c, id, tipo: "lista" })),
+    ...Object.entries(estado.convites).filter(([, c]) => vale(c)).filter(meus).sort(porData).map(([id, c]) => ({ ...c, id, tipo: "lista" })),
     ...duelosCom("pendente").filter(meus).map(([id, c]) => ({ ...c, id, tipo: "duelo" })),
   ];
 }
@@ -1644,9 +1671,13 @@ function mostrarEnvio() {
   const chave = location.hash;
   if (estado.envio?.chave !== chave) estado.envio = { chave, lista: id, amigo: sub, nome: "" };
   const r = estado.envio;
-  const listas = listasDe(estado).filter((l) => !l.situacao);
-  if (!listas.some((l) => l.id === r.lista)) r.lista = listas[0]?.id;
-  if (!amigos.includes(r.amigo)) r.amigo = amigos[0];
+  if (!amigos.includes(r.amigo)) r.amigo = (r.lista === PRINCIPAL && amigos.find(temMaratona)) || amigos[0];
+  const listas = listasDe(estado).filter((l) => !l.situacao && (l.id !== PRINCIPAL || (duelo && temMaratona(r.amigo))));
+  if (!listas.length) {
+    tela.append(criar("p", "nenhum", "Você ainda não tem uma lista para isso. Crie uma primeiro."), elo("botao", "Criar lista", "#nova"));
+    return;
+  }
+  if (!listas.some((l) => l.id === r.lista)) r.lista = listas[0].id;
 
   const form = criar("form", "editor");
   const escolher = (texto, campo, opcoes) => {
@@ -1654,7 +1685,7 @@ function mostrarEnvio() {
     const select = criar("select");
     select.dataset.chave = `envio-${campo}`;
     select.append(...opcoes.map(([valor, nome]) => new Option(nome, valor, false, valor === r[campo])));
-    select.onchange = () => { r[campo] = select.value; };
+    select.onchange = () => { r[campo] = select.value; atualizar(); };
     rotulo.append(select);
     return rotulo;
   };
@@ -1724,7 +1755,7 @@ function mostrarDuelos() {
 function mostrarDuelo() {
   const tela = $("#duelo");
   const { id } = rota();
-  const d = estado.duelos[id];
+  const d = estado.duelos[id] && vale(estado.duelos[id]) ? estado.duelos[id] : null;
   tela.replaceChildren(elo("trailer", "← Duelos", "#duelos"));
   if (!d) { tela.append(criar("h1", "", "Duelo não encontrado"), criar("p", "nenhum", "Ele pode ter sido encerrado.")); return; }
   document.title = d.nome;
@@ -2347,6 +2378,7 @@ function atualizar() {
   const cursor = foco && ativo.matches("textarea, [type=text], [type=search]") ? [ativo.selectionStart, ativo.selectionEnd] : null;
   const perfil = meuPerfil();
   $("#conta-avatar").replaceChildren(avatar(perfil));
+  $("#ir-maratona").hidden = !listasDe(estado).some((l) => l.id === PRINCIPAL);
   $("#conta-nome").textContent = $("#conta-nome-menu").textContent = perfil.nome;
   const tela = telaAtual();
   // Só a tela aberta é desenhada; as outras ficam vazias.
@@ -2366,6 +2398,7 @@ function fechar() {
   acoes = {};
   filmes = [];
   larguraTitulo = 0;
+  noticias.secao = null; // o filtro de spoiler muda de uma conta para outra
   for (const id of ["titulo", "resumo", "trilha", "agora", "itens", "rodape", "cabeca", "home", "listas", "editor", "perfil", "capa",
     "adicionar", "amigos", "amigo", "aprovacoes", "convites", "envio", "duelos", "duelo", "filme", "chegada", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
   mostrarTela();
@@ -2424,8 +2457,9 @@ async function iniciar() {
     }
   }
 
-  function abrir(usuario) {
-    const meu = estado = { ...vazio(), usuario };
+  // `daMaratona`: as duas contas fixas entram sem pedido de acesso; todas as outras foram aprovadas. null: não deu para saber.
+  function abrir(usuario, daMaratona) {
+    const meu = estado = { ...vazio(), usuario, daMaratona };
     const atual = () => estado === meu;
     let assinaturas = [];
     const parar = () => { assinaturas.forEach((p) => p()); assinaturas = []; };
@@ -2608,6 +2642,15 @@ async function iniciar() {
           else meu.faltaImportar = true;
         });
       }
+    }
+    // Anota, uma vez, de quem é a maratona: as contas que têm perfil e nunca precisaram pedir acesso.
+    let anotando = false;
+    function anotarDonos() {
+      if (anotando || !meu.acessosLidos || !meu.pagina || meu.pagina.donos) return;
+      const donos = Object.keys(meu.perfis).filter((uid) => !meu.acessos[uid]);
+      if (donos.length !== 2 || !donos.includes(usuario.uid)) return;
+      anotando = true;
+      fs.updateDoc(fs.doc(db, "conteudo", "maratona"), { donos }).catch(() => { anotando = false; });
     }
     const tentarLigar = () => { ligarPrincipal().catch(() => {}); };
 
@@ -2798,6 +2841,7 @@ async function iniciar() {
         meu.pagina = d.data();
         buscarPosteres();
         tentarLigar();
+        anotarDonos();
         if (meu.edicoes) avisar("");
         atualizar();
       }, falhou),
@@ -2835,6 +2879,7 @@ async function iniciar() {
       }, () => { if (atual()) { meu.faltaAvaliacoes = true; atualizar(); } }),
       fs.onSnapshot(fs.collection(db, "perfis"), (docs) => {
         meu.perfis = porId(docs);
+        anotarDonos();
         limparEmails();
         atualizar();
       }, () => {}),
@@ -2866,6 +2911,8 @@ async function iniciar() {
       limparEmails();
       assinaturas.push(fs.onSnapshot(fs.collection(db, "acessos"), (docs) => {
         meu.acessos = porId(docs);
+        meu.acessosLidos = true;
+        anotarDonos();
         atualizar();
       }, () => { meu.faltaRegra = true; atualizar(); }));
     });
@@ -2880,7 +2927,7 @@ async function iniciar() {
     let vivo = true;
     let pediu = false;
     let sair = null;
-    const abrirSite = () => { if (!sair) sair = abrir(usuario); };
+    const abrirSite = (daMaratona) => { if (!sair) sair = abrir(usuario, daMaratona); };
     const esperar = (titulo, texto) => {
       sair?.();
       sair = null;
@@ -2896,7 +2943,7 @@ async function iniciar() {
 
     const parar = fs.onSnapshot(acessoRef, async (d) => {
       const status = d.data()?.status;
-      if (status === "aprovado") { abrirSite(); return; }
+      if (status === "aprovado") { abrirSite(false); return; }
       if (status === "recusado") {
         esperar("Acesso não aprovado", `O administrador não liberou a conta ${usuario.email}.`);
         return;
@@ -2908,7 +2955,7 @@ async function iniciar() {
         return;
       }
       try {
-        if (await liberada) { if (vivo) abrirSite(); return; }
+        if (await liberada) { if (vivo) abrirSite(true); return; }
         if (!vivo || pediu) return;
         pediu = true;
         await fs.setDoc(acessoRef, {
@@ -2922,7 +2969,7 @@ async function iniciar() {
       // Sem as regras novas não há pedidos: quem já era liberado continua entrando.
       liberada.then((sim) => {
         if (!vivo) return;
-        if (sim) abrirSite();
+        if (sim) abrirSite(null);
         else esperar("Área restrita", "Esta conta não tem acesso.");
       }, () => { if (vivo) erroGeral(); });
     });
