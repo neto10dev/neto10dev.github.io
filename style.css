@@ -422,7 +422,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 /* Criar e editar lista */
 .editor { max-width: 44rem; }
 .rotulo { display: grid; gap: 0.375rem; margin-top: 1.25rem; font-weight: 600; }
-.editor :is(input, textarea, select) {
+:is(.editor, .pesquisa, .avaliar) :is(input, textarea, select) {
   width: 100%;
   min-width: 0;
   min-height: 2.75rem;
@@ -434,7 +434,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
   border: 1px solid var(--suave);
   border-radius: 6px;
 }
-.editor textarea { resize: vertical; }
+:is(.editor, .avaliar) textarea { resize: vertical; }
 .editor h2 { margin-top: 2rem; }
 .editor > .botao { margin-top: 0.75rem; }
 .editor .acoes-foto { margin-top: 2rem; }
@@ -458,6 +458,34 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 .ordem { flex: none; width: 1.75rem; color: var(--suave); font-variant-numeric: tabular-nums; }
 .botao.curto { flex: none; justify-content: center; width: 2.75rem; padding: 0; }
 .botao:disabled { opacity: 0.4; cursor: default; }
+
+/* Pesquisa de filmes */
+.pesquisa { max-width: 44rem; }
+#home > .pesquisa { margin-top: 0.75rem; }
+.pesquisa .nenhum { margin: 0.75rem 0 0; }
+.pesquisa .nenhum:empty { display: none; }
+.pesquisa .rotulo { margin-top: 1rem; }
+.pesquisa .achados li { display: block; padding: 0; }
+.achado { display: flex; align-items: center; gap: 0.875rem; padding: 0.625rem 0; color: var(--texto); text-decoration: none; }
+.achado:hover > .quem > strong { text-decoration: underline; text-underline-offset: 0.2em; }
+.trecho { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-style: italic; }
+.nota-achado { flex: none; display: grid; justify-items: center; }
+.nota-achado strong { font-size: 1.25rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.nota-achado .estrelas { --e: 0.8125rem; height: 1rem; }
+
+/* Página de um filme */
+.ficha { display: grid; grid-template-columns: 17rem 1fr; gap: 2rem; align-items: start; margin-top: 0.75rem; }
+.ficha .poster { font-size: 1rem; }
+.ficha h1 { font-size: clamp(1.75rem, 5vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.ficha .sinopse-filme { max-width: 65ch; margin-top: 1rem; color: var(--texto); font-size: 1.0625rem; }
+.avaliacao { display: flex; align-items: center; gap: 1.5rem; margin-top: 1rem; padding: 1.5rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
+.nota-grande { flex: none; display: grid; justify-items: center; }
+.nota-grande strong { font-size: 3rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.nota-grande .estrelas { --e: 1.25rem; height: 1.5rem; }
+blockquote { min-width: 0; max-width: 60ch; margin: 0; font-size: 1.25rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+blockquote::before { content: "“"; }
+blockquote::after { content: "”"; }
+.avaliar { max-width: 44rem; }
 
 /* Mais opções de uma lista */
 main .menu > summary { padding-inline: 1.25rem; border: 1px solid var(--suave); }
@@ -674,6 +702,18 @@ main .submenu { z-index: 5; }
   .mais-opcoes > summary { justify-content: center; }
   .mais-opcoes .submenu { left: 0; right: 0; min-width: 0; }
   .media { font-size: 2.5rem; }
+  .ficha { grid-template-columns: 7rem 1fr; gap: 0.25rem 1rem; }
+  .ficha .quem { display: contents; }
+  .ficha .poster { grid-row: 1 / 4; }
+  .ficha .quem > * { grid-column: 2; }
+  .ficha .quem > .sinopse-filme { grid-column: 1 / -1; grid-row: 4; font-size: 1rem; }
+  .ficha .quem > p { margin: 0; }
+  .ficha .quem > .sinopse-filme { margin-top: 0.75rem; }
+  .ficha .quem > .trailer { grid-row: 3; align-self: end; justify-self: start; }
+  .avaliacao { flex-direction: column; align-items: flex-start; gap: 0.75rem; padding: 1.25rem; }
+  .avaliacao .nota-grande { display: flex; align-items: center; gap: 0.75rem; }
+  .nota-grande strong { font-size: 2.25rem; }
+  blockquote { font-size: 1.125rem; }
   /* Em tela estreita a nota vai para baixo do nome, mantendo o espelho */
   .nomes { top: 3.25rem; }
   .confronto > :first-child { padding-right: 0.625rem; }
