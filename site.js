@@ -2456,7 +2456,7 @@ function mostrarPerfil() {
 const FUSO = 3 * 3600e3;
 const diaDoJogo = () => Math.floor((Date.now() - FUSO) / 86400e3);
 const TENTATIVAS = 10;
-const BORRAO = [13, 11.5, 10, 8.5, 7, 5.75, 4.5, 3.5, 2.5, 1.6]; // em % da largura do pôster, a cada tentativa
+const BORRAO = [13, 10.5, 8.5, 7, 5.5, 4.25, 3.25, 2.4, 1.6, 1]; // em % da largura do pôster, a cada tentativa
 
 const filmeDoJogo = (j, dia = j.dia) => j.filmes[(dia - j.inicio) % j.filmes.length];
 
@@ -2481,51 +2481,164 @@ async function sortearFilmes() {
   return lista;
 }
 
-// O que o jogo compara e revela. undefined enquanto carrega, null se a busca falhou.
-function fichaDoJogo(id) {
+const poucas = (lista, n) => lista.slice(0, n);
+const semPapelExtra = (papel) => String(papel ?? "").replace(/\s*\(.*?\)/g, "").split(" / ")[0].trim();
+
+// O que o jogo compara. undefined enquanto carrega, null se a busca falhou.
+function carregarFicha(chave, buscar) {
   const meu = estado;
   const { fichas } = meu.jogo;
-  if (!(id in fichas)) {
-    fichas[id] = undefined;
-    tmdb(`movie/${id}`, { append_to_response: "credits" }).then((d) => {
-      const paises = new Intl.DisplayNames("pt-BR", { type: "region" });
-      const { nome, ano, poster, sinopse } = limparItem({ ...doTmdb(d), id: "" });
-      fichas[id] = {
-        id, nome, ano, poster, sinopse,
-        generos: (d.genres ?? []).map((g) => String(g.name)),
-        paises: (d.production_countries ?? []).map((p) => { try { return paises.of(p.iso_3166_1); } catch { return String(p.name); } }),
-        minutos: d.runtime || 0,
-        nota: d.vote_average || 0,
-        bilheteria: d.revenue || 0,
-        direcao: (d.credits?.crew ?? []).filter((p) => p.job === "Director").map((p) => String(p.name)),
-        elenco: (d.credits?.cast ?? []).slice(0, 12).map((p) => ({ nome: String(p.name), papel: String(p.character ?? "").replace(/\s*\(.*?\)/g, "").split(" / ")[0].trim() })),
-      };
-    }).catch(() => { fichas[id] = null; }).then(() => { if (estado === meu && telaAtual() === "jogos") atualizar(); });
+  if (!(chave in fichas)) {
+    fichas[chave] = undefined;
+    buscar().then((f) => { fichas[chave] = f; }).catch(() => { fichas[chave] = null; })
+      .then(() => { if (estado === meu && telaAtual() === "jogos") atualizar(); });
   }
-  return fichas[id];
+  return fichas[chave];
 }
+function montarFicha(d) {
+  const paises = new Intl.DisplayNames("pt-BR", { type: "region" });
+  const { nome, ano, poster, sinopse } = limparItem({ ...doTmdb(d), id: "" });
+  return {
+    id: d.id, nome, ano, poster, sinopse,
+    generos: (d.genres ?? []).map((g) => String(g.name)),
+    paises: (d.production_countries ?? []).map((p) => { try { return paises.of(p.iso_3166_1); } catch { return String(p.name); } }),
+    minutos: d.runtime || 0,
+    direcao: (d.credits?.crew ?? []).filter((p) => p.job === "Director").map((p) => String(p.name)),
+    elenco: poucas(d.credits?.cast ?? [], 12).map((p) => ({ nome: String(p.name), papel: semPapelExtra(p.character), foto: limparItem({ poster: p.profile_path }).poster })),
+  };
+}
+const fichaDoJogo = (id) => carregarFicha(id, async () => montarFicha(await tmdb(`movie/${id}`, { append_to_response: "credits" })));
 
-// A sinopse não pode entregar o título: as palavras dele viram pontos.
+const COMUNS = new Set(["para", "pelo", "pela", "pelos", "pelas", "como", "mais", "este", "esta", "esse", "essa", "quando", "onde", "muito", "entre", "sobre", "depois", "antes", "contra", "todos", "todas", "seus", "suas", "filme"]);
+const palavrasDe = (nome) => nome.split(/[^\p{L}\p{N}]+/u).filter((p) => p.length > 3 && !COMUNS.has(p.toLowerCase()));
+// Nenhuma pista pode entregar o título: as palavras dele viram pontos.
 function semTitulo(texto, nome) {
-  const palavras = nome.split(/[^\p{L}\p{N}]+/u).filter((p) => p.length > 3);
+  const palavras = palavrasDe(nome);
   if (!palavras.length) return texto;
   return texto.replace(new RegExp(`(?<![\\p{L}\\p{N}])(${palavras.join("|")})(?![\\p{L}\\p{N}])`, "giu"), "•••");
 }
 const encurtar = (texto, max) => (texto.length <= max ? texto : `${texto.slice(0, max).replace(/\s+\S*$/, "")}…`);
 
+// O filme secreto precisa de mais: cenas, filmes parecidos e outros filmes de quem dirigiu e de quem estrela.
+const fichaSecreta = (id) => carregarFicha(`secreto-${id}`, async () => {
+  const d = await tmdb(`movie/${id}`, { append_to_response: "credits,images,recommendations", include_image_language: "null" });
+  const f = montarFicha(d);
+  // Filme com palavra igual no nome, como uma continuação, entregaria a resposta.
+  const outros = (lista) => {
+    const nomes = lista.filter((o) => o.id !== id && o.title && semTitulo(o.title, f.nome) === o.title && semTitulo(f.nome, o.title) === f.nome)
+      .sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0)).map((o) => String(o.title));
+    return poucas([...new Set(nomes)], 3);
+  };
+  const filmesDaPessoa = async (pessoaId, parte, serve) => {
+    if (!pessoaId) return [];
+    try { return outros(((await tmdb(`person/${Number(pessoaId)}/movie_credits`))[parte] ?? []).filter(serve)); } catch { return []; }
+  };
+  const [doDiretor, doAstro] = await Promise.all([
+    filmesDaPessoa((d.credits?.crew ?? []).find((p) => p.job === "Director")?.id, "crew", (o) => o.job === "Director"),
+    filmesDaPessoa(d.credits?.cast?.[0]?.id, "cast", () => true),
+  ]);
+  const cenas = [...(d.images?.backdrops ?? [])].sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0))
+    .map((i) => limparItem({ poster: i.file_path }).poster).filter(Boolean);
+  if (!cenas.length && d.backdrop_path) cenas.push(limparItem({ poster: d.backdrop_path }).poster);
+  // A cena mais votada costuma ser a mais famosa: ela fica para o fim.
+  return { ...f, doDiretor, doAstro, frase: String(d.tagline ?? "").trim(), parecidos: outros(d.recommendations?.results ?? []),
+    cena: cenas[Math.min(2, cenas.length - 1)], cenaFamosa: cenas.length > 1 ? cenas[0] : null };
+});
+
+const forte = (texto) => texto && criar("strong", "", texto);
+const linhaPista = (rotulo, texto) => texto && compor("p", "", criar("small", "", rotulo), texto);
+function fotoPista(caminho, classe, tamanho, descricao = "") {
+  if (!caminho) return null;
+  const img = criar("img", classe);
+  img.src = capaTmdb(caminho, tamanho);
+  img.alt = descricao;
+  img.draggable = false;
+  return img;
+}
+const pessoaPista = (p) => p && compor("div", "gente", fotoPista(p.foto, "", "w185") ?? criar("span", "sem-foto", p.nome[0]), criar("span", "", p.nome));
+// Primeira letra e vogais de cada palavra. O resto vira traço.
+function tituloQuaseCompleto(nome) {
+  const el = criar("p", "forca");
+  el.append(...nome.split(/\s+/).flatMap((palavra) => {
+    let primeira = true;
+    const letras = [...palavra].map((l) => {
+      if (!/[\p{L}\p{N}]/u.test(l)) return l;
+      const mostra = primeira || /[aeiou]/i.test(semAcento(l));
+      primeira = false;
+      return mostra ? l : "_";
+    }).join("\u2009");
+    return [criar("span", "", letras), " "];
+  }));
+  return el;
+}
+
 // Uma pista por tentativa, da mais vaga à mais reveladora. A primeira é só o ano.
 const PISTAS = [
-  ["Lançamento", (f) => f.ano],
-  ["Gênero", (f) => f.generos.join(", ")],
-  ["País e duração", (f) => [f.paises.join(", "), duracao(f.minutos)].filter(Boolean).join(" · ")],
-  ["Nota no TMDB e bilheteria", (f) => [f.nota && `${f.nota.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} de 10`, f.bilheteria && dolares(f.bilheteria)].filter(Boolean).join(" · ")],
-  ["Também no elenco", (f) => f.elenco.slice(3, 6).map((p) => p.nome).join(", ")],
-  ["Direção", (f) => f.direcao.join(", ")],
-  ["Sinopse", (f) => f.sinopse && encurtar(semTitulo(f.sinopse, f.nome), 320)],
-  ["Protagonista", (f) => f.elenco[0]?.nome],
-  ["Quem ele ou ela interpreta", (f) => f.elenco[0]?.papel],
-  ["Iniciais do título", (f) => f.nome.replace(/[\p{L}\p{N}]+/gu, (p) => p[0] + " _".repeat(p.length - 1)).replace(/ (?=[\p{L}\p{N}])/gu, "\u2003")],
+  ["Ano de lançamento", (f) => [forte(f.ano)]],
+  ["Gênero, país e duração", (f) => [forte(poucas(f.generos, 3).join(", ")), linhaPista("", [f.paises.slice(0, 2).join(", "), duracao(f.minutos)].filter(Boolean).join(" · "))]],
+  ["Sinopse", (f) => [f.sinopse && criar("p", "sinopse-pista", encurtar(semTitulo(f.sinopse, f.nome), 260))]],
+  ["Direção", (f) => [forte(poucas(f.direcao, 2).join(" e ")), linhaPista("Também dirigiu", f.doDiretor.join(", "))]],
+  ["Elenco de apoio", (f) => [f.elenco.length > 2 && compor("div", "elenco-pista", ...f.elenco.slice(2, 5).map(pessoaPista))]],
+  ["Uma cena do filme", (f) => [fotoPista(f.cena, "cena", "w780", "Cena do filme secreto")]],
+  ["Protagonista", (f) => [f.elenco[0] && compor("div", "elenco-pista", pessoaPista(f.elenco[0]), linhaPista("Também atuou em", f.doAstro.join(", ")) || "")]],
+  ["Personagem e filmes parecidos", (f) => [linhaPista(`${f.elenco[0]?.nome ?? "Protagonista"} interpreta`, f.elenco[0]?.papel && semTitulo(f.elenco[0].papel, f.nome)), linhaPista("Quem gosta deste também vê", f.parecidos.join(", "))]],
+  ["Cena famosa e frase do cartaz", (f) => [fotoPista(f.cenaFamosa, "cena", "w780", "Outra cena do filme secreto"), f.frase && criar("p", "frase", `“${encurtar(semTitulo(f.frase, f.nome), 110)}”`)]],
+  ["Título quase completo", (f) => [tituloQuaseCompleto(f.nome)]],
 ];
+
+// Um cartão por tentativa. A altura é fixa, então abrir uma pista não empurra a página.
+function carrosselPistas(alvo, total, chave) {
+  const j = estado.jogo;
+  // Pista nova: o carrossel começa na anterior e desliza até ela.
+  if (j.vista?.chave !== chave || j.vista.total !== total) {
+    j.vista = { chave, total, atual: total - 1, desliza: j.vista?.chave === chave && j.vista.total === total - 1 };
+  }
+  const { vista } = j;
+  const trilho = criar("ol", "pistas");
+  trilho.tabIndex = 0;
+  trilho.setAttribute("aria-label", "Pistas abertas");
+  trilho.append(...PISTAS.slice(0, total).map(([titulo, montar], i) => {
+    const partes = montar(alvo).filter(Boolean);
+    return compor("li", "", compor("h3", "", criar("small", "", `Pista ${i + 1}`), titulo),
+      compor("div", "corpo-pista", ...(partes.length ? partes : [criar("p", "nenhum", "O TMDB não tem esta informação.")])));
+  }));
+  const conta = criar("span", "conta-pistas");
+  const ir = (i, suave = true) => {
+    vista.atual = Math.max(0, Math.min(total - 1, i));
+    trilho.scrollTo({ left: vista.atual * trilho.clientWidth, behavior: suave && !semMovimento() ? "smooth" : "instant" });
+    conferir();
+  };
+  const voltar = acionar("seta", "‹", () => ir(vista.atual - 1));
+  const avancar = acionar("seta", "›", () => ir(vista.atual + 1));
+  voltar.setAttribute("aria-label", "Pista anterior");
+  avancar.setAttribute("aria-label", "Próxima pista");
+  function conferir() {
+    conta.textContent = `${vista.atual + 1} de ${total}`;
+    voltar.disabled = vista.atual === 0;
+    avancar.disabled = vista.atual === total - 1;
+  }
+  let espera;
+  trilho.onscroll = () => {
+    clearTimeout(espera);
+    espera = setTimeout(() => {
+      if (!trilho.isConnected || !trilho.clientWidth) return;
+      vista.atual = Math.round(trilho.scrollLeft / trilho.clientWidth);
+      conferir();
+    }, 120);
+  };
+  conferir();
+  j.posicionar = () => {
+    if (vista.desliza) {
+      vista.desliza = false;
+      trilho.scrollTo({ left: (total - 2) * trilho.clientWidth, behavior: "instant" });
+      ir(total - 1);
+    } else ir(vista.atual, false);
+  };
+  // Girar o celular muda a largura do cartão.
+  let largura = 0;
+  new ResizeObserver(() => { if (largura && largura !== trilho.clientWidth) ir(vista.atual, false); largura = trilho.clientWidth; }).observe(trilho);
+  return compor("section", "carrossel-pistas", compor("div", "topo-pistas", criar("h2", "", "Pistas"), compor("div", "setas", conta, voltar, avancar)), trilho);
+}
 
 const SINAIS = { certo: ["✓", "🟩", "igual"], perto: ["≈", "🟨", "perto"], errado: ["✕", "⬛", "diferente"] };
 function comparar(f, alvo) {
@@ -2660,11 +2773,11 @@ function fimDeJogo(partida, alvo, treino) {
 }
 
 function quadroDoJogo(partida, idAlvo, treino) {
-  const alvo = fichaDoJogo(idAlvo);
+  const alvo = fichaSecreta(idAlvo);
   if (alvo === undefined) return [criar("p", "nenhum", "Preparando o filme…")];
   if (alvo === null) {
     return [criar("p", "nenhum", "Não foi possível carregar o filme agora."),
-      acionar("botao", "Tentar de novo", () => { delete estado.jogo.fichas[idAlvo]; atualizar(); })];
+      acionar("botao", "Tentar de novo", () => { delete estado.jogo.fichas[`secreto-${idAlvo}`]; atualizar(); })];
   }
   const n = partida.chutes.length;
   const poster = criar("div", "poster poster-secreto");
@@ -2683,18 +2796,12 @@ function quadroDoJogo(partida, idAlvo, treino) {
   bolinhas.setAttribute("aria-hidden", "true");
   bolinhas.append(...Array.from({ length: TENTATIVAS }, (_, i) =>
     criar("i", i >= n ? (i === n && !partida.fim ? "atual" : "") : partida.acertou && i === n - 1 ? "certo" : "errado")));
-  const placar = compor("div", "andamento", criar("h2", "", partida.fim ? "Fim de jogo" : `Tentativa ${n + 1} de ${TENTATIVAS}`), bolinhas);
+  const placar = compor("div", "andamento", criar("h2", "", partida.fim ? "Fim de jogo" : `Tentativa ${n + 1} de ${TENTATIVAS}`), bolinhas,
+    ...(n ? [criar("p", "", `Lançado em ${alvo.ano}`)] : []));
 
-  const pistas = criar("dl", "pistas");
-  // A mais nova em cima, perto do campo.
-  const abertas = PISTAS.slice(0, partida.fim ? n : n + 1).map(([rotulo, valor], i) => {
-    const linha = compor("div", i === n && !partida.fim && n ? "nova" : "", criar("dt", "", rotulo), criar("dd", "", valor(alvo) || "O TMDB não informa"));
-    if (i === n) animar(linha, "chute", 900, [{ opacity: 0, translate: "0 -0.5rem" }, { opacity: 0, translate: "0 -0.5rem", offset: 0.4 }, { opacity: 1, translate: "0 0" }]);
-    return linha;
-  });
-  pistas.append(...abertas.reverse());
+  const pistas = carrosselPistas(alvo, partida.fim ? n : n + 1, `${treino ? "treino" : "dia"}-${idAlvo}`);
   const quadro = compor("div", "quadro-jogo", poster, placar,
-    partida.fim ? fimDeJogo(partida, alvo, treino) : campoDeChute(treino, partida), pistas);
+    ...(partida.fim ? [fimDeJogo(partida, alvo, treino), pistas] : [pistas, campoDeChute(treino, partida)]));
   if (!n) return [quadro];
 
   const ol = criar("ol", "tentativas");
@@ -2788,7 +2895,11 @@ function mostrarJogos() {
     criar("p", "", treino ? "Jogue quantas vezes quiser. O treino não vale pontos nem mexe na sua sequência."
       : `Um filme por dia, igual para todos. Acertar de primeira vale ${TENTATIVAS} pontos, e cada tentativa a mais tira um.`), abas);
   const j = estado.jogo;
-  const dizer = (...partes) => tela.replaceChildren(topo, ...partes);
+  const dizer = (...partes) => {
+    tela.replaceChildren(topo, ...partes);
+    j?.posicionar?.(); // só dá para rolar o carrossel depois que ele está na tela
+    if (j) j.posicionar = null;
+  };
   if (!estado.tmdb) { dizer(criar("p", "nenhum", estado.tmdbLido ? "O jogo precisa da busca de filmes, que ainda não foi ativada." : "Carregando…")); return; }
   if (!j || j.situacao === "carregando") { dizer(criar("p", "nenhum", "Carregando o jogo…")); return; }
   if (j.situacao === "vazio") { dizer(criar("p", "nenhum", estado.admin ? "Montando a lista com os 500 filmes. Leva alguns segundos…" : "O jogo ainda está sendo preparado. Volte daqui a pouco.")); return; }

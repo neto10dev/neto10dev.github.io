@@ -578,7 +578,7 @@ main#home h1:not(#titulo) { font-size: 2.5rem; }
 .abas { display: flex; max-width: 26rem; margin: 1.25rem 0 1.5rem; padding: 0.25rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
 .abas a { display: grid; flex: 1; place-items: center; min-height: 2.75rem; color: var(--texto); font-weight: 600; text-decoration: none; border-radius: 5px; }
 .abas [aria-current] { color: var(--fundo); background: var(--texto); }
-.quadro-jogo { display: grid; grid-template-columns: 17rem 1fr; grid-template-rows: auto auto 1fr; gap: 1.25rem 2rem; align-items: start; }
+.quadro-jogo { display: grid; grid-template-columns: 17rem 1fr; grid-template-rows: auto auto 1fr; gap: 1rem 2rem; align-items: start; }
 .quadro-jogo > * { min-width: 0; }
 .poster-secreto { grid-row: 1 / 4; container-type: inline-size; user-select: none; }
 .poster-secreto img { pointer-events: none; }
@@ -594,11 +594,30 @@ main#home h1:not(#titulo) { font-size: 2.5rem; }
 .opcao-jogo:hover, .opcao-jogo:focus-visible { background: var(--painel); }
 .opcao-jogo strong { min-width: 0; overflow-wrap: anywhere; }
 .opcao-jogo small { flex: none; color: var(--suave); font-size: 0.9375rem; }
-.pistas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.625rem; margin: 0; }
-.pistas > div { padding: 0.625rem 0.875rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
-.pistas > .nova { grid-column: 1 / -1; border-color: var(--estrela); }
-.pistas dt { color: var(--suave); font-size: 0.875rem; }
-.pistas dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.andamento p { margin: 0.5rem 0 0; color: var(--suave); }
+.carrossel-pistas { min-width: 0; }
+.topo-pistas { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+.topo-pistas h2 { margin: 0; padding: 0; border: 0; font-size: 1.5rem; }
+.topo-pistas .setas { align-items: center; }
+.conta-pistas { color: var(--suave); font-variant-numeric: tabular-nums; }
+.pistas { display: flex; height: 15rem; margin: 0; padding: 0; overflow-x: auto; list-style: none; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.pistas::-webkit-scrollbar { display: none; }
+.pistas > li { display: flex; flex: 0 0 100%; flex-direction: column; gap: 0.5rem; min-width: 0; padding: 0.875rem 1rem; scroll-snap-align: start; scroll-snap-stop: always; }
+.pistas h3 { display: flex; align-items: center; gap: 0.625rem; font-size: 1.25rem; }
+.pistas h3 small { flex: none; padding: 0 0.5rem; color: #2b1213; font: 700 0.8125rem/1.6 Figtree, system-ui, sans-serif; background: var(--estrela); border-radius: 4px; }
+.corpo-pista { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 0.5rem; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+.corpo-pista > * { margin-block: 0; }
+.corpo-pista > strong { font-size: 1.625rem; line-height: 1.2; }
+.corpo-pista p { margin: 0; }
+.corpo-pista p small { display: block; color: var(--suave); }
+.corpo-pista .cena { flex: 1; width: 100%; min-height: 0; object-fit: cover; object-position: 50% 30%; border-radius: 6px; pointer-events: none; }
+.corpo-pista .frase { font-style: italic; text-align: center; }
+.elenco-pista { display: flex; align-items: center; gap: 1rem; }
+.elenco-pista > p { flex: 1; min-width: 0; }
+.gente { display: grid; flex: 0 1 7rem; justify-items: center; gap: 0.375rem; min-width: 0; font-size: 0.9375rem; font-weight: 600; line-height: 1.25; text-align: center; }
+.gente img, .sem-foto { width: 5.5rem; height: 6.5rem; object-fit: cover; border-radius: 6px; }
+.sem-foto { display: grid; place-items: center; font-size: 2rem; background: var(--vazio); }
+.forca { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.375rem 1.5rem; font-size: 1.625rem; font-weight: 700; line-height: 1.3; }
 .fim-jogo h2 { margin: 0; padding: 0; border: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.1; overflow-wrap: anywhere; }
 .fim-jogo #contagem { color: var(--texto); font-variant-numeric: tabular-nums; }
 .legenda-jogo { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; margin: 0.5rem 0 0; color: var(--suave); font-size: 0.9375rem; }
@@ -903,11 +922,13 @@ main .submenu { z-index: 5; }
   [data-tela="jogos"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7h10a5 5 0 0 1 5 5v2a3.500 3.500 0 0 1-6.500 1.800L15 15H9l-.5.8A3.500 3.500 0 0 1 2 14v-2a5 5 0 0 1 5-5zM7 10v3M5.500 11.500h3M16 11.500h.01'/%3E%3C/svg%3E"); }
   .quadro-jogo { grid-template-columns: 8.5rem 1fr; grid-template-rows: none; gap: 1rem; }
   .quadro-jogo .poster-secreto { grid-row: auto; }
+  .pistas { height: 16.5rem; }
+  .elenco-pista { gap: 0.75rem; }
   .andamento { align-self: center; }
   .andamento h2 { font-size: 1.625rem; }
   .bolinhas { flex-wrap: wrap; }
   .bolinhas i { flex: 0 0 calc(20% - 0.3rem); }
-  .quadro-jogo > :is(.chute, .fim-jogo, .pistas) { grid-column: 1 / -1; }
+  .quadro-jogo > :is(.chute, .fim-jogo, .carrossel-pistas) { grid-column: 1 / -1; }
   .chute .botao, .fim-jogo .botao { width: 100%; justify-content: center; }
   .pecas { grid-template-columns: repeat(3, 1fr); gap: 0.375rem; }
   .peca { padding: 0.5rem; }
