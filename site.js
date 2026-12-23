@@ -26,6 +26,8 @@ const vazio = () => ({
   usuario: null, admin: false, pagina: null, edicoes: null, posteres: {}, perfis: {}, abertas: new Set(),
   dei: [],          // quem pode ver a minha lista
   faltaImportar: false,
+  acessos: {},      // pedidos de acesso; só o administrador recebe
+  faltaRegra: false,
   recebi: [],       // de quem eu posso ver a lista
   visita: null,     // { uid, edicoes } quando estou na lista de um amigo
   rascunho: { nome: null, amigo: "" },
@@ -279,7 +281,7 @@ async function prepararFoto(arquivo) {
 function cartaoPerfil(uid, perfil, meu) {
   const cartao = criar("section", "cartao");
   const dados = criar("div", "quem");
-  dados.append(criar(meu ? "h1" : "h3", "", perfil.nome), criar("p", "", perfil.email));
+  dados.append(criar(meu ? "h1" : "h3", "", perfil.nome), criar("p", "", (meu ? estado.usuario.email : estado.acessos[uid]?.email) ?? ""));
   if (meu) dados.append(criar("p", "", `Seu ID de amigo: ${perfil.nome}`));
   if (meu && estado.admin) dados.append(criar("p", "papel", "Administrador"));
 
@@ -470,6 +472,87 @@ function mostrarAmigos() {
   $("#amigos").replaceChildren(topo, visitar, permitidos);
 }
 
+function botaoAcesso(uid, status, rotulo, classe = "botao") {
+  const { nome, email } = estado.acessos[uid];
+  const botao = criar("button", classe, rotulo);
+  botao.type = "button";
+  botao.setAttribute("aria-label", `${rotulo}: ${nome} (${email})`);
+  botao.onclick = () => {
+    if (rotulo === "Retirar acesso" && !confirm(`${nome} não poderá mais entrar no site. Retirar o acesso?`)) return;
+    acoes.decidir(uid, status);
+  };
+  return botao;
+}
+
+const pedidos = (status) => Object.entries(estado.acessos).filter(([, a]) => a.status === status)
+  .sort(([, a], [, b]) => (a.pedido?.seconds ?? Infinity) - (b.pedido?.seconds ?? Infinity));
+
+function mostrarAprovacoes() {
+  const { admin, acessos, faltaRegra } = estado;
+  const esperando = admin ? pedidos("pendente") : [];
+  $("#ir-aprovacoes").hidden = !admin;
+  $("#quantos").hidden = !esperando.length;
+  $("#quantos").textContent = esperando.length;
+  $("#quantos").setAttribute("aria-label", `${esperando.length} esperando`);
+  if (esperando.length) document.title = `(${esperando.length}) ${document.title}`;
+
+  // O aviso acompanha o administrador em qualquer página, menos na de aprovações.
+  const aviso = $("#chegada");
+  aviso.hidden = !esperando.length || rota().nome === "aprovacoes";
+  aviso.replaceChildren();
+  if (!aviso.hidden) {
+    const [uid, { nome, email }] = esperando[0];
+    const caixa = criar("div", "largura");
+    const texto = criar("p");
+    texto.append(criar("strong", "", nome), ` (${email}) quer entrar no site. Aprovar?`);
+    caixa.append(texto, botaoAcesso(uid, "aprovado", "Aprovar"),
+      botaoAcesso(uid, "recusado", "Recusar", "botao secundario"));
+    if (esperando.length > 1) {
+      const todos = criar("a", "trailer", `Ver os ${esperando.length} pedidos`);
+      todos.href = "#aprovacoes";
+      caixa.append(todos);
+    }
+    aviso.append(caixa);
+  }
+
+  const tela = $("#aprovacoes");
+  tela.replaceChildren();
+  if (!admin) return;
+  tela.append(criar("h1", "", "Aprovações"));
+  if (faltaRegra) {
+    tela.append(criar("p", "nenhum", "Falta publicar as regras novas no Firebase. Até lá, ninguém consegue pedir acesso."));
+    return;
+  }
+  for (const [status, titulo, nenhum, botoes] of [
+    ["pendente", "Esperando a sua decisão", "Nenhum pedido no momento.",
+      [["aprovado", "Aprovar"], ["recusado", "Recusar", "botao secundario"]]],
+    ["aprovado", "Com acesso", "Você ainda não aprovou ninguém.", [["recusado", "Retirar acesso", "botao secundario"]]],
+    ["recusado", "Sem acesso", "Ninguém foi recusado.", [["aprovado", "Aprovar", "botao secundario"]]],
+  ]) {
+    const secao = criar("section", "amigos");
+    secao.append(criar("h2", "", titulo));
+    const lista = pedidos(status);
+    if (lista.length) {
+      const ul = criar("ul");
+      ul.append(...lista.map(([uid]) => {
+        const { nome, email, pedido } = acessos[uid];
+        const li = criar("li", "amigo pedido");
+        const quem = criar("div", "quem");
+        const quando = pedido ? ` · pediu em ${pedido.toDate().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "";
+        quem.append(criar("strong", "", nome), criar("p", "", `${email}${quando}`));
+        const acoesPedido = criar("div", "acoes-pedido");
+        acoesPedido.append(...botoes.map((b) => botaoAcesso(uid, ...b)));
+        li.append(avatar({ nome, foto: estado.perfis[uid]?.foto ?? "" }), quem, acoesPedido);
+        return li;
+      }));
+      secao.append(ul);
+    } else {
+      secao.append(criar("p", "nenhum", nenhum));
+    }
+    tela.append(secao);
+  }
+}
+
 const nomeDe = (uid) => estado.perfis[uid]?.nome ?? "Amigo";
 
 function meuPerfil() {
@@ -517,17 +600,18 @@ function mostrarTela() {
   const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes &&
     (!estado.visita || estado.visita.edicoes));
   const { nome } = rota();
-  const tela = ["perfil", "adicionar", "amigos"].includes(nome) ? nome : "home";
+  const tela = ["perfil", "adicionar", "amigos"].includes(nome) || (nome === "aprovacoes" && estado.admin)
+    ? nome : "home";
   document.body.classList.toggle("dentro", dentro);
   $("#topo").hidden = !dentro;
   $("#porta").hidden = dentro;
-  for (const t of ["home", "perfil", "adicionar", "amigos"]) $(`#${t}`).hidden = !dentro || t !== tela;
+  for (const t of ["home", "perfil", "adicionar", "amigos", "aprovacoes"]) $(`#${t}`).hidden = !dentro || t !== tela;
   const ativo = ["adicionar", "amigos", "amigo"].includes(nome) ? "comunidade" : tela;
   for (const el of document.querySelectorAll("[data-tela]")) {
     if (el.dataset.tela === ativo) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   }
-  document.title = !dentro ? "Área restrita" : { perfil: "Perfil", adicionar: "Adicionar amigos", amigos: "Lista de amigos" }[tela] ?? "Maratona";
+  document.title = !dentro ? "Área restrita" : { perfil: "Perfil", adicionar: "Adicionar amigos", amigos: "Lista de amigos", aprovacoes: "Aprovações" }[tela] ?? "Maratona";
   return dentro;
 }
 
@@ -550,6 +634,7 @@ function atualizar() {
   mostrarPerfil();
   mostrarAdicionar();
   mostrarAmigos();
+  mostrarAprovacoes();
   ajustarTitulo(true);
   if (foco) $(`[data-chave="${foco}"]`)?.focus({ preventScroll: true });
 }
@@ -560,8 +645,13 @@ function fechar() {
   filmes = [];
   larguraTitulo = 0;
   for (const id of ["titulo", "resumo", "trilha", "agora", "lista", "rodape", "perfil",
-    "adicionar", "amigos", "visitado", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
+    "adicionar", "amigos", "aprovacoes", "chegada", "visitado", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
   mostrarTela();
+}
+
+function mostrarPorta(titulo, texto) {
+  $("#porta-titulo").textContent = titulo;
+  $("#porta-texto").textContent = texto;
 }
 
 const fecharMenus = (exceto) => {
@@ -613,7 +703,7 @@ async function iniciar() {
       parar();
       fechar();
       avisar(erro.code === "permission-denied"
-        ? "Esta conta não tem acesso. Saia e entre com uma conta autorizada."
+        ? "Esta conta não tem acesso."
         : "Não foi possível carregar o conteúdo. Recarregue a página.");
     };
     // Perfis, pôsteres e administração são extras: se falharem, a lista continua funcionando.
@@ -634,7 +724,7 @@ async function iniciar() {
         if (dono && dono !== usuario.uid) continue;
         if (dono && atualSalvo?.nome === nome) return;
         const lote = fs.writeBatch(db);
-        lote.set(perfilRef, { nome, email: usuario.email, foto: atualSalvo?.foto ?? "" });
+        lote.set(perfilRef, { nome, email: "", foto: atualSalvo?.foto ?? "" });
         if (!dono) lote.set(nomeRef(nome), { uid: usuario.uid });
         await lote.commit();
         return;
@@ -716,7 +806,22 @@ async function iniciar() {
       await lote.commit();
     }
 
+    // Os perfis são lidos por todos os liberados, então os e-mails gravados antes saem de lá.
+    const limpos = new Set();
+    function limparEmails() {
+      if (!meu.admin) return;
+      for (const [uid, p] of Object.entries(meu.perfis)) {
+        if (!p.email || limpos.has(uid)) continue;
+        limpos.add(uid);
+        fs.updateDoc(fs.doc(db, "perfis", uid), { email: "" }).catch(() => {});
+      }
+    }
+
     acoes = {
+      decidir: (uid, status) => gravar(
+        fs.updateDoc(fs.doc(db, "acessos", uid), { status }),
+        `${meu.acessos[uid].nome} ${status === "aprovado" ? "já pode entrar no site" : "não tem acesso ao site"}`,
+        "Não foi possível registrar a decisão."),
       salvarFilme: (f, status, nota) => gravar(
         fs.setDoc(fs.doc(db, "listas", usuario.uid, "filmes", String(f.numero)), { status, nota }),
         `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`),
@@ -760,6 +865,7 @@ async function iniciar() {
       }),
       fs.onSnapshot(fs.collection(db, "perfis"), (docs) => {
         meu.perfis = porId(docs);
+        limparEmails();
         atualizar();
       }, () => {}),
       ...[["dei", "dono", "amigo"], ["recebi", "amigo", "dono"]].map(([onde, eu, outro]) =>
@@ -776,10 +882,72 @@ async function iniciar() {
       });
     }
     // Só o administrador consegue ler este endereço.
-    extra(fs.getDoc(fs.doc(db, "admin", "painel")), () => { meu.admin = true; });
+    extra(fs.getDoc(fs.doc(db, "admin", "painel")), () => {
+      meu.admin = true;
+      limparEmails();
+      assinaturas.push(fs.onSnapshot(fs.collection(db, "acessos"), (docs) => {
+        meu.acessos = porId(docs);
+        atualizar();
+      }, () => { meu.faltaRegra = true; atualizar(); }));
+    });
     garantirPerfil().catch(() => {});
     visitar(visitaNoEndereco());
     return () => { parar(); pararVisita(); };
+  }
+
+  // Decide se a conta entra, espera a aprovação ou fica de fora. Quem manda é a regra do Firestore.
+  function entrar(usuario) {
+    const acessoRef = fs.doc(db, "acessos", usuario.uid);
+    let vivo = true;
+    let pediu = false;
+    let sair = null;
+    const abrirSite = () => { if (!sair) sair = abrir(usuario); };
+    const esperar = (titulo, texto) => {
+      sair?.();
+      sair = null;
+      fechar();
+      avisar("");
+      mostrarPorta(titulo, texto);
+    };
+    const erroGeral = () => esperar("Área restrita", "Não foi possível verificar o seu acesso. Recarregue a página.");
+    const liberada = fs.getDoc(fs.doc(db, "conteudo", "maratona"))
+      .then(() => true, (erro) => { if (erro.code === "permission-denied") return false; throw erro; });
+    liberada.catch(() => {});
+    mostrarPorta("Área restrita", "Verificando o seu acesso…");
+
+    const parar = fs.onSnapshot(acessoRef, async (d) => {
+      const status = d.data()?.status;
+      if (status === "aprovado") { abrirSite(); return; }
+      if (status === "recusado") {
+        esperar("Acesso não aprovado", `O administrador não liberou a conta ${usuario.email}.`);
+        return;
+      }
+      if (status === "pendente") {
+        if (d.metadata.hasPendingWrites) return;
+        esperar("Pedido enviado",
+          `O administrador recebeu o pedido da conta ${usuario.email}. Quando ele for aprovado, o site abre aqui sozinho.`);
+        return;
+      }
+      try {
+        if (await liberada) { if (vivo) abrirSite(); return; }
+        if (!vivo || pediu) return;
+        pediu = true;
+        await fs.setDoc(acessoRef, {
+          nome: (usuario.displayName || usuario.email).slice(0, 60),
+          email: usuario.email, status: "pendente", pedido: fs.serverTimestamp(),
+        });
+      } catch {
+        if (vivo) erroGeral();
+      }
+    }, () => {
+      // Sem as regras novas não há pedidos: quem já era liberado continua entrando.
+      liberada.then((sim) => {
+        if (!vivo) return;
+        if (sim) abrirSite();
+        else esperar("Área restrita", "Esta conta não tem acesso.");
+      }, () => { if (vivo) erroGeral(); });
+    });
+    return () => { vivo = false; parar(); sair?.(); };
   }
 
   auth.onAuthStateChanged(sessao, (usuario) => {
@@ -789,7 +957,9 @@ async function iniciar() {
     $("#entrar").hidden = Boolean(usuario);
     $("#trocar").hidden = !usuario;
     avisar("");
-    if (usuario) encerrar = abrir(usuario);
+    mostrarPorta("Área restrita",
+      "Entre com a sua conta Google. No primeiro acesso, o administrador precisa aprovar a sua entrada.");
+    if (usuario) encerrar = entrar(usuario);
   });
 
   $("#entrar").onclick = async () => {

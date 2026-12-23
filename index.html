@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex">
   <title>Área restrita</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=e40c3286">
-  <script type="module" src="site.js?v=7221e8aa"></script>
+  <link rel="stylesheet" href="style.css?v=26541435">
+  <script type="module" src="site.js?v=8cf15f92"></script>
 </head>
 <body>
   <header id="topo" hidden>
@@ -28,6 +28,7 @@
             <a href="#amigos">Lista de amigos</a>
           </div>
         </details>
+        <a href="#aprovacoes" data-tela="aprovacoes" id="ir-aprovacoes" hidden>Aprovações <span id="quantos" class="quantos" hidden></span></a>
       </nav>
       <details class="menu conta">
         <summary aria-label="Conta conectada"><span id="conta-avatar"></span><span id="conta-nome"></span></summary>
@@ -38,11 +39,12 @@
         </div>
       </details>
     </div>
+    <div id="chegada" role="status"></div>
   </header>
 
   <section id="porta" class="largura">
-    <h1>Área restrita</h1>
-    <p>Entre com uma conta Google autorizada para ver o conteúdo.</p>
+    <h1 id="porta-titulo">Área restrita</h1>
+    <p id="porta-texto"></p>
     <button type="button" class="botao" id="entrar" hidden>Entrar com Google</button>
     <button type="button" class="botao sair" id="trocar" hidden>Sair</button>
   </section>
@@ -85,5 +87,6 @@
   <main id="perfil" class="largura" hidden></main>
   <main id="adicionar" class="largura" hidden></main>
   <main id="amigos" class="largura" hidden></main>
+  <main id="aprovacoes" class="largura" hidden></main>
 </body>
 </html>
