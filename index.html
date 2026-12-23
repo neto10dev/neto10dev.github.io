@@ -4,49 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Maratona MCU</title>
+  <title>Área restrita</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=3088cb99">
-  <script type="module" src="site.js?v=062fa56d"></script>
+  <link rel="stylesheet" href="style.css?v=9b0a1e7d">
+  <script type="module" src="site.js?v=8c706a73"></script>
 </head>
 <body>
-  <header>
-    <h1>Filmes do MCU pro meu Amorzin maratonar</h1>
-    <p id="resumo" role="status">Carregando os filmes…</p>
-    <div id="trilha" aria-hidden="true"></div>
-    <p id="agora" hidden></p>
-    <p class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true">★★★★★</span>
-      Notas dela: de 1 a 5 estrelas</p>
-    <div class="acesso">
-      <button type="button" id="entrar" hidden>Entrar para editar</button>
-      <button type="button" id="sair" hidden>Sair da edição</button>
-    </div>
-  </header>
-  <p id="aviso" role="status"></p>
-
-  <div class="filtros">
-    <fieldset>
-      <legend>Mostrar</legend>
-      <label><input type="radio" name="status" value="todos" checked> Todos</label>
-      <label><input type="radio" name="status" value="faltam"> Faltam</label>
-      <label><input type="radio" name="status" value="vistos"> Assistidos</label>
-      <label><input type="radio" name="status" value="pulados"> Pulados</label>
-    </fieldset>
-    <label class="importancia">Importância
-      <select id="minimo">
-        <option value="1">Todas</option>
-        <option value="3">Média ou mais</option>
-        <option value="4">Alta ou mais</option>
-        <option value="5">Só essenciais</option>
-      </select>
-    </label>
+  <section id="porta">
+    <h1>Área restrita</h1>
+    <p>Entre com uma conta Google autorizada para ver o conteúdo.</p>
+  </section>
+  <div class="acesso">
+    <button type="button" id="entrar" hidden>Entrar com Google</button>
+    <button type="button" id="sair" hidden>Sair</button>
   </div>
+  <p id="aviso" role="status">Carregando…</p>
 
-  <main id="lista"></main>
+  <div id="conteudo" hidden>
+    <header>
+      <h1 id="titulo"></h1>
+      <p id="resumo"></p>
+      <div id="trilha" aria-hidden="true"></div>
+      <p id="agora" hidden></p>
+      <p class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true">★★★★★</span>
+        Notas dela: de 1 a 5 estrelas</p>
+    </header>
 
-  <footer>
-    As barras, de 1 a 5, indicam a importância do filme para a história: 5 é essencial e 1 é opcional.
-    É uma avaliação editorial, não um dado oficial. As estrelas são a opinião de quem está maratonando. Fontes: Comic Basics, Tom's Guide e GamesRadar.
-  </footer>
+    <div class="filtros">
+      <fieldset>
+        <legend>Mostrar</legend>
+        <label><input type="radio" name="status" value="todos" checked> Todos</label>
+        <label><input type="radio" name="status" value="faltam"> Faltam</label>
+        <label><input type="radio" name="status" value="vistos"> Assistidos</label>
+        <label><input type="radio" name="status" value="pulados"> Pulados</label>
+      </fieldset>
+      <label class="importancia">Importância
+        <select id="minimo">
+          <option value="1">Todas</option>
+          <option value="3">Média ou mais</option>
+          <option value="4">Alta ou mais</option>
+          <option value="5">Só essenciais</option>
+        </select>
+      </label>
+    </div>
+
+    <main id="lista"></main>
+    <footer id="rodape"></footer>
+  </div>
 </body>
 </html>

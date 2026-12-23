@@ -1,4 +1,4 @@
-// Identifica o projeto; não é senha. Quem pode editar é definido nas regras do Firestore.
+// Identifica o projeto; não é senha. Quem pode ver e editar é definido nas regras do Firestore.
 const FIREBASE = {
   apiKey: "AIzaSyBfxbfIPIsV-CCdCH3CGc4P3vJ_FZOYS4U",
   authDomain: "maratona-mcu-ba121.firebaseapp.com",
@@ -24,8 +24,10 @@ const minimo = document.querySelector("#minimo");
 const entrar = document.querySelector("#entrar");
 const sair = document.querySelector("#sair");
 const aviso = document.querySelector("#aviso");
+const porta = document.querySelector("#porta");
+const conteudo = document.querySelector("#conteudo");
 
-let base = [];       // filmes.json, gerado da planilha
+let base = [];       // lista de filmes, lida do Firestore
 let salvos = {};     // edições feitas no site, por número do filme
 let filmes = [];     // base + edições
 let gravar = null;   // só existe com alguém logado
@@ -156,43 +158,93 @@ function atualizar() {
   if (foco) document.querySelector(`[data-chave="${foco}"]`)?.focus({ preventScroll: true });
 }
 
-async function ligarEdicao() {
+function fechar() {
+  base = [];
+  salvos = {};
+  filmes = [];
+  gravar = null;
+  conteudo.hidden = true;
+  porta.hidden = false;
+  document.title = "Área restrita";
+  for (const id of ["titulo", "resumo", "trilha", "agora", "lista", "rodape"]) {
+    document.getElementById(id).replaceChildren();
+  }
+}
+
+async function iniciar() {
   const [{ initializeApp }, auth, fs] = await Promise.all(
     ["app", "auth", "firestore"].map((m) => import(`${SDK}firebase-${m}.js`)));
   const app = initializeApp(FIREBASE);
   const sessao = auth.getAuth(app);
   const db = fs.getFirestore(app);
-
-  fs.onSnapshot(fs.collection(db, "filmes"), (docs) => {
-    salvos = {};
-    docs.forEach((d) => { salvos[d.id] = d.data(); });
-    atualizar();
-  }, () => { aviso.textContent = "Sem conexão com as notas mais recentes. Recarregue a página."; });
+  let assinaturas = [];
 
   async function salvar(f, status, nota) {
     aviso.textContent = "Salvando…";
     try {
       await fs.setDoc(fs.doc(db, "filmes", String(f.numero)), { status, nota });
       aviso.textContent = `${f.filme}: salvo`;
-    } catch (erro) {
-      aviso.textContent = erro.code === "permission-denied"
-        ? "Esta conta não tem permissão para editar."
-        : `Não foi possível salvar ${f.filme}. Tente de novo.`;
+    } catch {
+      aviso.textContent = `Não foi possível salvar ${f.filme}. Tente de novo.`;
     }
   }
 
+  function abrir() {
+    let pagina, edicoes;
+    const encerrar = () => { assinaturas.forEach((parar) => parar()); assinaturas = []; };
+    const falhou = (erro) => {
+      encerrar();
+      fechar();
+      aviso.textContent = erro.code === "permission-denied"
+        ? "Esta conta não tem acesso. Saia e entre com uma conta autorizada."
+        : "Não foi possível carregar o conteúdo. Recarregue a página.";
+    };
+    const pronto = () => {
+      if (!pagina || !edicoes) return;
+      const primeira = !gravar;
+      base = pagina.filmes;
+      salvos = edicoes;
+      gravar = salvar;
+      document.title = "Maratona";
+      document.querySelector("#titulo").textContent = pagina.titulo;
+      document.querySelector("#rodape").textContent = pagina.rodape;
+      porta.hidden = true;
+      conteudo.hidden = false;
+      if (primeira) aviso.textContent = "Toque nas estrelas para dar a nota.";
+      atualizar();
+    };
+    aviso.textContent = "Carregando…";
+    assinaturas = [
+      fs.onSnapshot(fs.doc(db, "conteudo", "maratona"), (d) => {
+        if (!d.exists()) { aviso.textContent = "A lista ainda não foi importada."; return; }
+        pagina = d.data();
+        pronto();
+      }, falhou),
+      fs.onSnapshot(fs.collection(db, "filmes"), (docs) => {
+        edicoes = {};
+        docs.forEach((d) => { edicoes[d.id] = d.data(); });
+        pronto();
+      }, falhou),
+    ];
+    return encerrar;
+  }
+
+  let encerrar = () => {};
   auth.onAuthStateChanged(sessao, (usuario) => {
-    gravar = usuario ? salvar : null;
+    encerrar();
+    fechar();
     entrar.hidden = Boolean(usuario);
     sair.hidden = !usuario;
-    aviso.textContent = usuario ? "Toque nas estrelas para dar a nota." : "";
-    atualizar();
+    aviso.textContent = "";
+    if (usuario) encerrar = abrir();
   });
 
   entrar.onclick = async () => {
     aviso.textContent = "";
     try {
-      await auth.signInWithPopup(sessao, new auth.GoogleAuthProvider());
+      const google = new auth.GoogleAuthProvider();
+      google.setCustomParameters({ prompt: "select_account" });
+      await auth.signInWithPopup(sessao, google);
     } catch (erro) {
       if (["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(erro.code)) return;
       aviso.textContent = erro.code === "auth/popup-blocked"
@@ -203,15 +255,7 @@ async function ligarEdicao() {
   sair.onclick = () => auth.signOut(sessao);
 }
 
-try {
-  const resposta = await fetch("filmes.json", { cache: "no-cache" });
-  if (!resposta.ok) throw new Error(resposta.status);
-  base = await resposta.json();
-  atualizar();
-  document.querySelector(".filtros").addEventListener("change", mostrar);
-  ligarEdicao().catch(() => {
-    aviso.textContent = "Não foi possível carregar as notas mais recentes. Recarregue a página.";
-  });
-} catch {
-  resumo.textContent = "Não foi possível carregar os filmes. Recarregue a página.";
-}
+document.querySelector(".filtros").addEventListener("change", mostrar);
+iniciar().catch(() => {
+  aviso.textContent = "Não foi possível carregar o site. Recarregue a página.";
+});

@@ -58,7 +58,9 @@ h1 {
 }
 .escala .estrelas { font-size: 2rem; }
 
+[hidden] { display: none !important; }
 .acesso { margin-top: 1.25rem; }
+#conteudo { margin-top: 1.5rem; }
 .acesso button {
   min-height: 2.75rem;
   padding: 0.5rem 1.25rem;
@@ -70,6 +72,7 @@ h1 {
   border-radius: 4px;
   cursor: pointer;
 }
+.acesso #sair { color: var(--texto); background: none; border: 1px solid var(--suave); }
 #aviso {
   position: sticky;
   top: 0;
