@@ -440,8 +440,9 @@ function mostrarTela() {
   $("#topo").hidden = !dentro;
   $("#porta").hidden = dentro;
   for (const nome of ["home", "perfil"]) $(`#${nome}`).hidden = !dentro || nome !== tela;
+  const ativo = location.hash === "#amigos" ? "amigos" : tela;
   for (const el of document.querySelectorAll("[data-tela]")) {
-    if (el.dataset.tela === tela && !estado.visita) el.setAttribute("aria-current", "page");
+    if (el.dataset.tela === ativo && !estado.visita) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   }
   document.title = !dentro ? "Área restrita" : tela === "perfil" ? "Perfil" : "Maratona";
@@ -497,6 +498,11 @@ addEventListener("hashchange", () => {
   if (location.hash === "#amigos") $("#amigos")?.scrollIntoView();
   else scrollTo(0, 0);
 });
+// O botão do menu já deixa o campo pronto para digitar, mesmo se a tela já estiver aberta.
+$("#ir-amigos").addEventListener("click", () => setTimeout(() => {
+  $("#amigos")?.scrollIntoView();
+  $("[data-chave=campo-amigo]")?.focus({ preventScroll: true });
+}, 50));
 $(".filtros").addEventListener("change", mostrarLista);
 
 /* ---------- Firebase ---------- */

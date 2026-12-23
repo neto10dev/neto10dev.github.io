@@ -87,6 +87,8 @@ body {
   border-radius: 5px;
   cursor: pointer;
 }
+#topo nav > a, .menu > summary { white-space: nowrap; }
+#ir-amigos { gap: 0.3rem; }
 #conta-nome { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .avatar {
@@ -319,6 +321,21 @@ a.botao { text-decoration: none; }
 #visitado { display: flex; align-items: center; gap: 1.25rem; margin-bottom: 1.5rem; }
 #visitado .quem h1 { font-size: clamp(1.75rem, 6vw, 3rem); letter-spacing: -0.03em; overflow-wrap: anywhere; }
 p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); border-radius: 6px; }
+
+@media (max-width: 40rem) {
+  .so-largo { display: none; }
+  .rotulo { display: inline-block; }
+  .rotulo::first-letter { text-transform: uppercase; }
+  #topo nav { gap: 0; margin-left: -0.5rem; }
+  #topo nav > a, .menu > summary { padding-inline: 0.5rem; }
+  #topo nav { flex: none; }
+  .conta, .conta > summary, #conta-nome { min-width: 0; }
+  .conta > summary { gap: 0.375rem; padding-right: 0; }
+  .conta > summary::after, #conta-avatar { flex: none; }
+}
+@media (max-width: 22rem) {
+  #conta-nome { display: none; }
+}
 
 @media (max-width: 52rem) {
   #visitado .avatar { width: 5rem; height: 5rem; font-size: 2.25rem; }
