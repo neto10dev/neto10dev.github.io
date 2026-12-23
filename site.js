@@ -20,6 +20,10 @@ const FILTROS = {
 };
 const NOTAS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 const NOME_VALIDO = /^[A-Za-z0-9]+([ ._-][A-Za-z0-9]+)*$/;
+const PRINCIPAL = "maratona";      // a lista que todo mundo já tem no perfil
+const ID_LISTA = /^[A-Za-z0-9]{20}$/;
+const ID_ITEM = /^i[a-z0-9]{8}$/;
+const MAX_ITENS = 200;
 const $ = (seletor) => document.querySelector(seletor);
 
 const vazio = () => ({
@@ -29,12 +33,17 @@ const vazio = () => ({
   acessos: {},      // pedidos de acesso; só o administrador recebe
   faltaRegra: false,
   recebi: [],       // de quem eu posso ver a lista
-  visita: null,     // { uid, edicoes } quando estou na lista de um amigo
+  minhas: null,     // listas do meu perfil: favorita, fora, editada e as notas de cada uma
+  colecoes: {},     // nome e títulos das listas personalizadas; null quando não existe
+  faltaListas: false,
+  editor: null,     // rascunho da lista que estou criando ou editando
+  visita: null,     // { uid, edicoes, minhas } quando estou no perfil de um amigo
   rascunho: { nome: null, amigo: "" },
 });
 let estado = vazio();
 let acoes = {};      // gravações no Firestore, definidas após o login
-let filmes = [];
+let filmes = [];     // títulos da lista aberta
+let modo = "meu";    // "meu", "visita" (lista de um amigo) ou "previa" (lista que ainda não é minha)
 
 function criar(tag, classe, texto) {
   const el = document.createElement(tag);
@@ -66,7 +75,336 @@ function porId(docs) {
 
 const formatar = (nota) => nota.toLocaleString("pt-BR");
 
+function elo(classe, texto, href) {
+  const a = criar("a", classe, texto);
+  a.href = href;
+  return a;
+}
+function acionar(classe, texto, aoClicar) {
+  const botao = criar("button", classe, texto);
+  botao.type = "button";
+  botao.onclick = aoClicar;
+  return botao;
+}
+async function copiarTexto(texto) {
+  try {
+    await navigator.clipboard.writeText(texto);
+    avisar("Link copiado", true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------- Listas ---------- */
+
+// Junta os títulos de uma lista com as notas de uma pessoa (eu ou o amigo visitado).
+function montarLista(id, fonte) {
+  const minha = fonte.minhas?.[id];
+  const base = { id, minha, favorita: Boolean(minha?.favorita), dono: null, descricao: "", nome: "", itens: [] };
+  let marcas;
+  let itens;
+  if (id === PRINCIPAL) {
+    marcas = fonte.edicoes ?? {};
+    itens = estado.pagina.filmes;
+    base.nome = estado.pagina.titulo;
+  } else {
+    const c = estado.colecoes[id];
+    if (!c) return { ...base, situacao: c === null ? "sumiu" : "carregando", nome: c === null ? "Lista indisponível" : "Carregando…" };
+    marcas = minha?.marcas ?? {};
+    itens = (Array.isArray(c.itens) ? c.itens : []).filter((i) => i && ID_ITEM.test(i.id))
+      .map((i, n) => ({ numero: i.id, ordem: n + 1, filme: String(i.nome) }));
+    Object.assign(base, { nome: String(c.nome), descricao: String(c.descricao), dono: c.dono });
+  }
+  base.itens = itens.map((f) => {
+    const m = marcas[f.numero];
+    return { ordem: f.numero, ...f, lista: id, status: ROTULOS[m?.status] ? m.status : "falta", notaDela: m?.nota ?? null };
+  });
+  base.vistos = base.itens.filter(FILTROS.vistos).length;
+  return base;
+}
+
+// Da editada há menos tempo para a mais antiga. A data vem vazia enquanto o Firebase confirma.
+function listasDe(fonte) {
+  const minhas = fonte.minhas ?? {};
+  const quando = (id) => (minhas[id]?.editada === null ? Infinity : minhas[id]?.editada?.toMillis() ?? 0);
+  return [...new Set([PRINCIPAL, ...Object.keys(minhas)])].filter((id) => !minhas[id]?.fora)
+    .sort((a, b) => quando(b) - quando(a)).map((id) => montarLista(id, fonte));
+}
+
+function progresso(l) {
+  const barra = criar("span", "progresso");
+  barra.setAttribute("aria-hidden", "true");
+  const cheio = criar("i");
+  cheio.style.width = `${l.itens.length ? (l.vistos / l.itens.length) * 100 : 0}%`;
+  barra.append(cheio);
+  return barra;
+}
+
+function linksListas(listas, base = "#lista/") {
+  const ul = criar("ul", "listas");
+  ul.append(...listas.map((l) => {
+    const li = criar("li");
+    const a = elo("lista-link", undefined, `${base}${l.id}`);
+    const topo = criar("span", "lista-nome");
+    topo.append(criar("strong", "", l.nome));
+    if (l.favorita) topo.append(criar("span", "selo", "Favorita"));
+    a.append(topo);
+    if (!l.situacao) a.append(criar("small", "", `${l.vistos} de ${l.itens.length} assistidos`), progresso(l));
+    li.append(a);
+    return li;
+  }));
+  return ul;
+}
+
+function secaoListas(titulo, listas, nenhum, base) {
+  const secao = criar("section", "amigos");
+  secao.append(criar("h2", "", titulo), listas.length ? linksListas(listas, base) : criar("p", "nenhum", nenhum));
+  return secao;
+}
+
+const avisoRegras = () => criar("p", "nenhum", estado.admin
+  ? "Falta publicar as regras novas no Firebase. Até lá, não dá para criar nem adicionar listas."
+  : "As listas personalizadas ainda estão sendo ativadas. Volte daqui a pouco.");
+
+function mostrarListas() {
+  const tela = $("#listas");
+  const topo = criar("div", "topo-pagina");
+  topo.append(criar("h1", "", "Minhas listas"));
+  tela.replaceChildren(topo);
+  if (estado.faltaListas) tela.append(avisoRegras());
+  else topo.append(elo("botao", "+ Criar lista", "#nova"));
+  const secao = secaoListas("Da editada mais recentemente para a mais antiga", listasDe(estado),
+    "Nenhuma lista no seu perfil. Crie uma ou abra o link que alguém enviou.");
+  tela.append(secao);
+  const fora = Object.keys(estado.minhas).filter((id) => estado.minhas[id].fora).map((id) => montarLista(id, estado));
+  if (!fora.length) return;
+  const tiradas = criar("section", "amigos");
+  const ul = criar("ul");
+  ul.append(...fora.map((l) => {
+    const li = criar("li", "amigo");
+    const voltar = acionar("botao secundario", "Colocar de volta", () => acoes.guardarLista(l, false));
+    voltar.setAttribute("aria-label", `Colocar de volta a lista ${l.nome}`);
+    li.append(criar("strong", "", l.nome), voltar);
+    return li;
+  }));
+  tiradas.append(criar("h2", "", "Fora do seu perfil"), criar("p", "nenhum", "As suas notas continuam guardadas."), ul);
+  tela.append(tiradas);
+}
+
+/* ---------- Criar e editar uma lista ---------- */
+
+const novoItem = (nome) => ({
+  id: `i${Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join("")}`, nome,
+});
+
+function mostrarEditor() {
+  const tela = $("#editor");
+  const { nome: pagina, id } = rota();
+  const chave = pagina === "nova" ? "nova" : id;
+  document.title = pagina === "nova" ? "Criar lista" : "Editar lista";
+  const colecao = estado.colecoes[id];
+  if (estado.faltaListas) { tela.replaceChildren(criar("h1", "", "Criar lista"), avisoRegras()); return; }
+  if (pagina === "editar" && colecao?.dono !== estado.usuario.uid) {
+    tela.replaceChildren(criar("p", "nenhum", colecao === undefined && ID_LISTA.test(id)
+      ? "Carregando…" : "Só quem criou a lista pode editar."));
+    return;
+  }
+  // Dados novos do Firebase não podem refazer o formulário enquanto a pessoa digita.
+  if (estado.editor?.chave === chave && tela.firstChild?.dataset?.editor === chave) return;
+  if (estado.editor?.chave !== chave) {
+    estado.editor = { chave, nome: colecao?.nome ?? "", descricao: colecao?.descricao ?? "", novos: "",
+      itens: montarItens(colecao) };
+  }
+  const r = estado.editor;
+
+  const form = criar("form", "editor");
+  form.dataset.editor = chave;
+  const rotular = (texto, campo, nomeCampo, limite, dica = "") => {
+    const rotulo = criar("label", "rotulo", texto);
+    campo.maxLength = limite;
+    campo.value = r[nomeCampo];
+    campo.placeholder = dica;
+    campo.oninput = () => { r[nomeCampo] = campo.value; };
+    rotulo.append(campo);
+    return rotulo;
+  };
+  const nome = criar("input");
+  nome.type = "text";
+  nome.required = true;
+  const novos = criar("textarea");
+  novos.rows = 4;
+
+  const titulo = criar("h2");
+  const ol = criar("ol", "itens");
+  const desenhar = (foco) => {
+    titulo.replaceChildren("Títulos", criar("small", "", String(r.itens.length)));
+    ol.replaceChildren(...r.itens.map((item, n) => {
+      const li = criar("li");
+      const campo = criar("input");
+      campo.type = "text";
+      campo.maxLength = 120;
+      campo.value = item.nome;
+      campo.setAttribute("aria-label", `Título ${n + 1}`);
+      campo.oninput = () => { item.nome = campo.value; };
+      const mover = (texto, para, rotulo) => {
+        const botao = acionar("botao secundario curto", texto, () => {
+          r.itens.splice(n, 1);
+          r.itens.splice(para, 0, item);
+          desenhar(`${rotulo}-${item.id}`);
+        });
+        botao.disabled = para < 0 || para >= r.itens.length;
+        botao.dataset.mover = `${rotulo}-${item.id}`;
+        botao.setAttribute("aria-label", `${rotulo} ${item.nome}`);
+        return botao;
+      };
+      const remover = acionar("botao secundario curto", "✕", () => {
+        r.itens.splice(n, 1);
+        desenhar();
+        novos.focus({ preventScroll: true });
+      });
+      remover.setAttribute("aria-label", `Remover ${item.nome}`);
+      li.append(criar("span", "ordem", n + 1), campo, mover("↑", n - 1, "Subir"), mover("↓", n + 1, "Descer"), remover);
+      return li;
+    }));
+    if (foco) ol.querySelector(`[data-mover="${foco}"]`)?.focus();
+  };
+  const juntar = () => {
+    r.itens.push(...r.novos.split("\n").map((t) => t.trim().slice(0, 120)).filter(Boolean).map(novoItem));
+    r.novos = novos.value = "";
+    desenhar();
+  };
+
+  const adicionar = acionar("botao secundario", "Adicionar títulos", () => { juntar(); novos.focus(); });
+  const salvar = criar("button", "botao", pagina === "nova" ? "Criar lista" : "Salvar lista");
+  const cancelar = acionar("botao secundario", "Cancelar", () => {
+    estado.editor = null;
+    location.hash = pagina === "nova" ? "#listas" : `#lista/${id}`;
+  });
+  const botoes = criar("div", "acoes-foto");
+  botoes.append(salvar, cancelar);
+  form.append(criar("h1", "", pagina === "nova" ? "Criar lista" : "Editar lista"),
+    rotular("Nome da lista", nome, "nome", 60, "Ex.: Terror para o fim de semana"),
+    rotular("Descrição (opcional)", criar("textarea"), "descricao", 300),
+    titulo, ol, rotular("Novos títulos, um por linha", novos, "novos", 20000), adicionar, botoes);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    juntar();
+    const itens = r.itens.map((i) => ({ id: i.id, nome: i.nome.trim() })).filter((i) => i.nome);
+    if (!r.nome.trim()) { avisar("Dê um nome para a lista."); nome.focus(); return; }
+    if (!itens.length) { avisar("Adicione pelo menos um título."); novos.focus(); return; }
+    if (itens.length > MAX_ITENS) { avisar(`Cada lista pode ter até ${MAX_ITENS} títulos. Esta tem ${itens.length}.`); return; }
+    salvar.disabled = true;
+    await acoes.salvarLista(pagina === "nova" ? null : id, { nome: r.nome.trim(), descricao: r.descricao.trim(), itens });
+    salvar.disabled = false;
+  };
+  desenhar();
+  tela.replaceChildren(form);
+}
+
+const montarItens = (colecao) => (colecao?.itens ?? []).filter((i) => i && ID_ITEM.test(i.id))
+  .map((i) => ({ id: i.id, nome: String(i.nome) }));
+
 /* ---------- Home ---------- */
+
+function capa(f) {
+  const poster = criar("div", "poster");
+  const imagem = f.lista === PRINCIPAL && estado.posteres[f.numero];
+  if (imagem) {
+    const img = criar("img");
+    img.src = imagem;
+    img.alt = `Pôster de ${f.filme}`;
+    poster.append(img);
+  } else {
+    poster.append(criar("span", "", f.ordem));
+  }
+  return poster;
+}
+
+function linkTrailer(f) {
+  const link = elo("trailer", "▶ Ver trailer", `https://www.youtube.com/watch?v=${encodeURIComponent(f.trailer)}`);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.setAttribute("aria-label", `Ver trailer de ${f.filme} no YouTube`);
+  return link;
+}
+
+const contar = (n, um, varios) => [criar("strong", "", n.toLocaleString("pt-BR")), ` ${n === 1 ? um : varios}`];
+
+function mostrarHome() {
+  const tela = $("#home");
+  const listas = listasDe(estado);
+  const todos = listas.flatMap((l) => l.itens);
+  const comNota = todos.filter((f) => f.notaDela != null);
+
+  const numeros = criar("p", "numeros");
+  const vistos = todos.filter(FILTROS.vistos).length;
+  numeros.append(...[
+    contar(vistos, "título assistido", "títulos assistidos"),
+    ...(comNota.length ? [[criar("strong", "", (comNota.reduce((t, f) => t + f.notaDela, 0) / comNota.length)
+      .toLocaleString("pt-BR", { maximumFractionDigits: 1 })), " de nota média"]] : []),
+    contar(listas.length, "lista", "listas"),
+  ].map((partes) => { const el = criar("span"); el.append(...partes); return el; }));
+  tela.replaceChildren(criar("h1", "", `Olá, ${meuPerfil().nome}`), numeros);
+
+  // O que está sendo assistido agora; senão, o próximo da lista mexida por último.
+  const assistindo = todos.find((f) => f.status === "assistindo");
+  const lista = assistindo ? listas.find((l) => l.id === assistindo.lista)
+    : listas.find((l) => l.itens.some((f) => f.status === "falta"));
+  const proximo = assistindo ?? lista?.itens.find((f) => f.status === "falta");
+  if (proximo) {
+    const destaque = criar("section", "destaque");
+    const texto = criar("div", "quem");
+    const botoes = criar("div", "acoes-foto");
+    botoes.append(elo("botao", "Abrir lista", `#lista/${lista.id}`));
+    if (proximo.trailer) botoes.append(linkTrailer(proximo));
+    texto.append(criar("p", "papel", assistindo ? "Assistindo agora" : "Próximo da lista"), criar("h2", "", proximo.filme),
+      criar("p", "", lista.nome), criar("p", "", `${lista.vistos} de ${lista.itens.length} assistidos`), progresso(lista), botoes);
+    destaque.append(capa(proximo), texto);
+    tela.append(destaque);
+  }
+
+  const colunas = criar("div", "colunas");
+  const suas = secaoListas("Suas listas", listas.slice(0, 4), "Nenhuma lista no seu perfil.");
+  const links = criar("p", "links");
+  links.append(elo("trailer", "Ver todas", "#listas"), elo("trailer", "Criar lista", "#nova"));
+  suas.append(links);
+
+  const amigos = criar("section", "amigos");
+  amigos.append(criar("h2", "", "Listas dos amigos"));
+  if (estado.recebi.length) {
+    const ul = criar("ul");
+    ul.append(...estado.recebi.slice(0, 4).map(linhaVisita));
+    amigos.append(ul);
+  } else {
+    amigos.append(criar("p", "nenhum", "Quando alguém adicionar você, as listas da pessoa aparecem aqui."));
+  }
+  const maisAmigos = criar("p", "links");
+  maisAmigos.append(elo("trailer", "Ver amigos", "#amigos"), elo("trailer", "Adicionar amigos", "#adicionar"));
+  amigos.append(maisAmigos);
+  colunas.append(suas, amigos);
+  tela.append(colunas);
+
+  const melhores = [...comNota].sort((a, b) => b.notaDela - a.notaDela).slice(0, 6);
+  if (!melhores.length) return;
+  const secao = criar("section", "amigos");
+  const ul = criar("ul", "melhores");
+  ul.append(...melhores.map((f) => {
+    const li = criar("li");
+    const a = elo("", undefined, `#lista/${f.lista}`);
+    const estrelas = criar("span", "estrelas");
+    estrelas.style.setProperty("--pct", `${f.notaDela * 20}%`);
+    estrelas.setAttribute("role", "img");
+    estrelas.setAttribute("aria-label", `${formatar(f.notaDela)} de 5 estrelas`);
+    a.append(capa(f), criar("strong", "", f.filme), estrelas);
+    li.append(a);
+    return li;
+  }));
+  secao.append(criar("h2", "", "Suas melhores notas"), ul);
+  tela.append(secao);
+}
+
+/* ---------- Página de uma lista ---------- */
 
 function editorNota(f) {
   const linha = criar("div", "linha-nota");
@@ -74,10 +412,10 @@ function editorNota(f) {
   const estrelas = criar("span", "estrelas");
   estrelas.style.setProperty("--pct", `${(f.notaDela ?? 0) * 20}%`);
   const valor = criar("span", "valor", f.notaDela == null ? "" : formatar(f.notaDela));
-  valor.dataset.vazio = estado.visita ? "Sem nota" : "Dar nota";
+  valor.dataset.vazio = modo !== "meu" ? "Sem nota" : "Dar nota";
   grupo.append(estrelas);
   linha.append(grupo, valor);
-  if (estado.visita) {
+  if (modo !== "meu") {
     grupo.setAttribute("role", "img");
     grupo.setAttribute("aria-label",
       f.notaDela == null ? "Sem nota" : `${formatar(f.notaDela)} de 5 estrelas`);
@@ -105,7 +443,7 @@ function editorNota(f) {
 }
 
 function editorStatus(f) {
-  if (estado.visita) return criar("p", `status ${f.status}`, ROTULOS[f.status]);
+  if (modo !== "meu") return criar("p", `status ${f.status}`, ROTULOS[f.status]);
   const select = criar("select", `status ${f.status}`);
   select.dataset.chave = `${f.numero}-status`;
   select.setAttribute("aria-label", `Status de ${f.filme}`);
@@ -148,73 +486,131 @@ function sinopse(f) {
 }
 
 function item(f) {
-  const li = criar("li", `filme ${f.status}`);
-
-  const poster = criar("div", "poster");
-  if (estado.posteres[f.numero]) {
-    const img = criar("img");
-    img.src = estado.posteres[f.numero];
-    img.alt = `Pôster de ${f.filme}`;
-    poster.append(img);
-  } else {
-    poster.append(criar("span", "", f.numero));
-  }
+  const li = criar("li", `filme ${f.status}${f.lista === PRINCIPAL ? "" : " simples"}`);
 
   const info = criar("div", "info");
   const dados = criar("p", "dados");
-  const barra = criar("span", "barra");
-  barra.setAttribute("aria-hidden", "true");
-  for (let i = 1; i <= 5; i++) barra.append(criar("i", i <= f.nota ? "cheio" : ""));
-  const importancia = criar("span", "nivel", `Importância ${NIVEIS[f.nota].toLowerCase()}`);
-  importancia.prepend(barra);
-  dados.append(criar("span", "", `Filme ${f.numero}`), criar("span", "", f.lancamento), importancia);
-  info.append(criar("h3", "", f.filme), sinopse(f), dados);
-  if (f.trailer) {
-    const link = criar("a", "trailer", "▶ Ver trailer");
-    link.href = `https://www.youtube.com/watch?v=${encodeURIComponent(f.trailer)}`;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.setAttribute("aria-label", `Ver trailer de ${f.filme} no YouTube`);
-    info.append(link);
+  if (f.nota) {
+    const barra = criar("span", "barra");
+    barra.setAttribute("aria-hidden", "true");
+    for (let i = 1; i <= 5; i++) barra.append(criar("i", i <= f.nota ? "cheio" : ""));
+    const importancia = criar("span", "nivel", `Importância ${NIVEIS[f.nota].toLowerCase()}`);
+    importancia.prepend(barra);
+    dados.append(criar("span", "", `Filme ${f.ordem}`), criar("span", "", f.lancamento), importancia);
   }
+  info.append(criar("h3", "", f.filme));
+  if (f.sinopse || f.motivo) info.append(sinopse(f));
+  if (f.nota) info.append(dados);
+  if (f.trailer) info.append(linkTrailer(f));
 
-  const controles = criar("div", "controles");
-  controles.append(editorStatus(f), editorNota(f));
-  li.append(poster, info, controles);
+  li.append(capa(f), info);
+  if (modo !== "previa") {
+    const controles = criar("div", "controles");
+    controles.append(editorStatus(f), editorNota(f));
+    li.append(controles);
+  }
   return li;
 }
 
-function mostrarLista() {
-  const filtro = FILTROS[$("[name=status]:checked").value];
-  const visiveis = filmes.filter((f) => f.nota >= Number($("#minimo").value) && filtro(f));
-  const lista = $("#lista");
+function mostrarItens() {
+  const temNivel = filmes.some((f) => f.nota);
+  $(".filtros").hidden = modo === "previa" || !filmes.length;
+  $(".importancia").hidden = !temNivel;
+  const filtro = modo === "previa" ? FILTROS.todos : FILTROS[$("[name=status]:checked").value];
+  const visiveis = filmes.filter((f) => filtro(f) && (!temNivel || modo === "previa" || f.nota >= Number($("#minimo").value)));
+  const lista = $("#itens");
   lista.replaceChildren();
   for (const fase of new Set(visiveis.map((f) => f.fase))) {
     const daFase = filmes.filter((f) => f.fase === fase);
     const secao = criar("section");
-    const titulo = criar("h2", "", `Fase ${fase}`);
-    titulo.append(criar("small", "",
-      `${daFase.filter(FILTROS.vistos).length} de ${daFase.length} assistidos`));
+    const titulo = criar("h2", "", fase === undefined ? "Títulos" : `Fase ${fase}`);
+    titulo.append(criar("small", "", modo === "previa" ? String(daFase.length)
+      : `${daFase.filter(FILTROS.vistos).length} de ${daFase.length} assistidos`));
     const ol = criar("ol");
     ol.append(...visiveis.filter((f) => f.fase === fase).map(item));
     secao.append(titulo, ol);
     lista.append(secao);
   }
-  if (!visiveis.length) lista.append(criar("p", "nenhum", "Nenhum filme com esses filtros."));
+  if (filmes.length && !visiveis.length) lista.append(criar("p", "nenhum", "Nenhum título com esses filtros."));
 }
 
 function mostrarResumo() {
+  const semNotas = modo === "previa" || !filmes.length;
+  for (const id of ["resumo", "trilha", "escala"]) $(`#${id}`).hidden = semNotas;
+  $("#agora").hidden = true;
+  if (semNotas) return;
   const vistos = filmes.filter(FILTROS.vistos).length;
   const pulados = filmes.filter(FILTROS.pulados).length;
   const pct = (vistos / filmes.length).toLocaleString("pt-BR",
     { style: "percent", maximumFractionDigits: 1 });
   const textoPulados = pulados ? ` · ${pulados} ${pulados === 1 ? "pulado" : "pulados"}` : "";
   $("#resumo").replaceChildren(criar("strong", "", vistos),
-    ` de ${filmes.length} filmes assistidos (${pct})${textoPulados}`);
+    ` de ${filmes.length} assistidos (${pct})${textoPulados}`);
   const agora = filmes.filter((f) => f.status === "assistindo").map((f) => f.filme);
   $("#agora").hidden = !agora.length;
   $("#agora").replaceChildren("▶ Assistindo agora: ", criar("strong", "", agora.join(", ")));
   $("#trilha").replaceChildren(...filmes.map((f) => criar("i", f.status)));
+}
+
+function mostrarLista() {
+  const { visita, minhas, faltaListas, usuario } = estado;
+  const { id, sub } = rota();
+  const lista = montarLista((visita ? sub : id) ?? PRINCIPAL, visita ?? estado);
+  const tenho = lista.id === PRINCIPAL ? !minhas[PRINCIPAL]?.fora : Boolean(minhas[lista.id] && !minhas[lista.id].fora);
+  modo = visita ? "visita" : tenho ? "meu" : "previa";
+  filmes = lista.itens;
+  document.title = lista.nome;
+
+  const principal = lista.id === PRINCIPAL && !visita;
+  $("#titulo").hidden = !principal;
+  $("#rodape").textContent = lista.id === PRINCIPAL ? estado.pagina.rodape : "";
+  $("#pendencia").hidden = !(principal && estado.admin && estado.faltaImportar);
+  $("#legenda").textContent =
+    `${visita ? `Notas de ${nomeDe(visita.uid)}` : "Suas notas"}: de 1 a 5 estrelas, com meia estrela`;
+
+  const cabeca = $("#cabeca");
+  cabeca.replaceChildren();
+  if (visita) {
+    cabeca.append(elo("trailer", `← Listas de ${nomeDe(visita.uid)}`, `#amigo/${encodeURIComponent(visita.uid)}`));
+  }
+  if (!principal) cabeca.append(criar("h1", "", lista.nome));
+  if (lista.situacao) {
+    if (lista.situacao === "sumiu") cabeca.append(criar("p", "nenhum", "Este link de lista não é válido. Peça um link novo para a pessoa."));
+  } else {
+    if (lista.descricao) cabeca.append(criar("p", "", lista.descricao));
+    if (lista.dono) cabeca.append(criar("p", "nenhum", lista.dono === usuario.uid ? "Criada por você" : `Criada por ${nomeDe(lista.dono)}`));
+    if (modo === "previa") cabeca.append(criar("p", "nenhum", "Adicione ao seu perfil para marcar o que já assistiu e dar as suas notas."));
+    const botoes = criar("div", "acoes-foto");
+    if (!faltaListas) {
+      if (!tenho) {
+        botoes.append(acionar("botao", "Adicionar ao meu perfil", () => acoes.guardarLista(lista, false)));
+      } else if (modo === "meu") {
+        const favoritar = acionar("botao secundario", lista.favorita ? "✓ Favorita" : "Favoritar",
+          () => acoes.favoritar(lista, !lista.favorita));
+        favoritar.setAttribute("aria-pressed", String(lista.favorita));
+        favoritar.dataset.chave = "favoritar";
+        botoes.append(favoritar);
+      } else {
+        botoes.append(elo("botao secundario", "Ver as minhas notas", `#lista/${lista.id}`));
+      }
+      const copiar = acionar("botao secundario", "Copiar link", async () => {
+        const link = `${location.origin}${location.pathname}#lista/${lista.id}`;
+        if (!await copiarTexto(link)) prompt("Copie o link da lista:", link);
+      });
+      copiar.dataset.chave = "copiar-lista";
+      botoes.append(copiar);
+      if (modo === "meu" && lista.dono === usuario.uid) botoes.append(elo("botao secundario", "Editar lista", `#editar/${lista.id}`));
+      if (modo === "meu") {
+        botoes.append(acionar("botao secundario", "Tirar do perfil", () => {
+          if (confirm(`Tirar ${lista.nome} do seu perfil? As suas notas ficam guardadas.`)) acoes.guardarLista(lista, true);
+        }));
+      }
+    }
+    cabeca.append(botoes);
+  }
+  mostrarResumo();
+  mostrarItens();
+  ajustarTitulo(true);
 }
 
 // O título ocupa toda a largura: uma linha em telas largas, duas nas estreitas.
@@ -319,7 +715,7 @@ function cartaoPerfil(uid, perfil, meu) {
   }
   controles.append(acoesFoto);
   if (!meu && estado.dei.includes(uid)) {
-    dados.append(criar("p", "", "✓ Já pode ver a sua lista"));
+    dados.append(criar("p", "", "✓ Já pode ver as suas listas"));
   } else if (!meu) {
     const adicionar = criar("button", "botao", "Adicionar como amigo");
     adicionar.type = "button";
@@ -362,6 +758,25 @@ function linhaAmigo(uid, acao) {
   return li;
 }
 
+function linhaVisita(uid) {
+  const link = elo("botao secundario", "Visitar", `#amigo/${encodeURIComponent(uid)}`);
+  link.setAttribute("aria-label", `Visitar as listas de ${nomeDe(uid)}`);
+  return linhaAmigo(uid, link);
+}
+
+function mostrarAmigo() {
+  const { visita } = estado;
+  const topo = criar("div", "visitado");
+  const texto = criar("div", "quem");
+  texto.append(criar("h1", "", `Listas de ${nomeDe(visita.uid)}`), elo("trailer", "← Lista de amigos", "#amigos"));
+  topo.append(avatar(estado.perfis[visita.uid], "grande"), texto);
+  const base = `#amigo/${encodeURIComponent(visita.uid)}/`;
+  const listas = listasDe(visita);
+  const favoritas = listas.filter((l) => l.favorita);
+  $("#amigo").replaceChildren(topo, ...(favoritas.length ? [secaoListas("Favoritas", favoritas, "", base)] : []),
+    secaoListas("Todas as listas", listas, "Nenhuma lista no perfil desta pessoa.", base));
+}
+
 function lerLink(uid) {
   const cartao = criar("section", "convite");
   const quem = estado.perfis[uid];
@@ -373,7 +788,7 @@ function lerLink(uid) {
     const texto = criar("div", "quem");
     const jaTem = estado.dei.includes(uid);
     texto.append(criar("h2", "", jaTem ? `${quem.nome} já é seu amigo` : `Adicionar ${quem.nome}?`),
-      criar("p", "", jaTem ? "Essa pessoa já pode ver a sua lista." : "Essa pessoa vai poder ver os seus filmes e notas, sem mudar nada."));
+      criar("p", "", jaTem ? "Essa pessoa já pode ver as suas listas." : "Essa pessoa vai poder ver as suas listas e notas, sem mudar nada."));
     if (!jaTem) {
       const botao = criar("button", "botao", `Adicionar ${quem.nome}`);
       botao.type = "button";
@@ -397,7 +812,7 @@ function mostrarAdicionar() {
 
   const porNome = criar("section", "amigos");
   porNome.append(criar("h2", "", "Pelo ID de amigo"),
-    criar("p", "nenhum", "Quem você adiciona passa a ver os seus filmes e notas, sem poder mudar nada."),
+    criar("p", "nenhum", "Quem você adiciona passa a ver as suas listas e notas, sem poder mudar nada."),
     formulario("amigo", "Adicionar amigo", "Nome (ID) da pessoa", estado.rascunho.amigo,
       (texto) => acoes.adicionarAmigo(texto)));
 
@@ -414,17 +829,13 @@ function mostrarAdicionar() {
   copiar.type = "button";
   copiar.dataset.chave = "copiar-link";
   copiar.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(link.value);
-      avisar("Link copiado", true);
-    } catch {
-      link.focus();
-      avisar("Não foi possível copiar sozinho. O link está selecionado: copie manualmente.");
-    }
+    if (await copiarTexto(link.value)) return;
+    link.focus();
+    avisar("Não foi possível copiar sozinho. O link está selecionado: copie manualmente.");
   };
   campo.append(link, copiar);
   porLink.append(criar("h2", "", "Seu link de amigo"),
-    criar("p", "nenhum", "Envie para alguém adicionar você. Quando a pessoa aceitar, você poderá visitar a lista dela."),
+    criar("p", "nenhum", "Envie para alguém adicionar você. Quando a pessoa aceitar, você poderá visitar as listas dela."),
     campo, criar("p", "nenhum", `Seu ID de amigo: ${meuPerfil().nome}`));
 
   const lista = criar("a", "trailer", "Ver lista de amigos");
@@ -439,15 +850,10 @@ function mostrarAmigos() {
   topo.append(criar("h1", "", "Lista de amigos"), adicionar);
 
   const visitar = criar("section", "amigos");
-  visitar.append(criar("h2", "", "Listas que você pode visitar"));
+  visitar.append(criar("h2", "", "Quem você pode visitar"));
   if (estado.recebi.length) {
     const ul = criar("ul");
-    ul.append(...estado.recebi.map((uid) => {
-      const link = criar("a", "botao", "Visitar");
-      link.href = `#amigo/${encodeURIComponent(uid)}`;
-      link.setAttribute("aria-label", `Visitar a lista de ${nomeDe(uid)}`);
-      return linhaAmigo(uid, link);
-    }));
+    ul.append(...estado.recebi.map(linhaVisita));
     visitar.append(ul);
   } else {
     visitar.append(criar("p", "nenhum",
@@ -455,7 +861,7 @@ function mostrarAmigos() {
   }
 
   const permitidos = criar("section", "amigos");
-  permitidos.append(criar("h2", "", "Quem pode ver a sua lista"));
+  permitidos.append(criar("h2", "", "Quem pode ver as suas listas"));
   if (estado.dei.length) {
     const ul = criar("ul");
     ul.append(...estado.dei.map((uid) => {
@@ -463,7 +869,7 @@ function mostrarAmigos() {
       botao.type = "button";
       botao.setAttribute("aria-label", `Remover ${nomeDe(uid)}`);
       botao.onclick = () => {
-        if (confirm(`${nomeDe(uid)} não poderá mais ver a sua lista. Remover?`)) acoes.removerAmigo(uid);
+        if (confirm(`${nomeDe(uid)} não poderá mais ver as suas listas. Remover?`)) acoes.removerAmigo(uid);
       };
       return linhaAmigo(uid, botao);
     }));
@@ -570,6 +976,12 @@ function meuPerfil() {
 function mostrarPerfil() {
   const tela = $("#perfil");
   tela.replaceChildren(cartaoPerfil(estado.usuario.uid, meuPerfil(), true));
+  const listas = listasDe(estado);
+  const links = criar("p", "links");
+  links.append(elo("trailer", `Ver todas as listas (${listas.length})`, "#listas"), elo("trailer", "Criar lista", "#nova"));
+  tela.append(secaoListas("Listas favoritas", listas.filter((l) => l.favorita),
+    "Abra uma lista e toque em Favoritar para ela aparecer aqui."),
+  secaoListas("Listas mais recentes", listas.slice(0, 3), "Nenhuma lista no seu perfil."), links);
   if (!estado.admin) return;
   const outros = Object.entries(estado.perfis).filter(([uid]) => uid !== estado.usuario.uid);
   tela.append(criar("h2", "", "Outros perfis"));
@@ -580,68 +992,60 @@ function mostrarPerfil() {
 /* ---------- Telas ---------- */
 
 function rota() {
-  const [nome, id] = location.hash.slice(1).split("/");
-  let uid = null;
-  try { uid = id ? decodeURIComponent(id) : null; } catch { /* endereço malformado */ }
-  return { nome, id: uid };
+  // Só aceita o formato dos identificadores do Firebase; o resto não vira endereço de documento.
+  const [nome, ...ids] = location.hash.slice(1).split("/");
+  const [id, sub] = ids.map((parte) => {
+    try { return /^[\w-]{1,128}$/.test(decodeURIComponent(parte)) ? decodeURIComponent(parte) : null; } catch { return null; }
+  });
+  return { nome, id: id ?? null, sub: sub ?? null };
 }
 const visitaNoEndereco = () => (rota().nome === "amigo" ? rota().id : null);
 
-function mostrarVisitado() {
-  const { visita } = estado;
-  $("#titulo").hidden = Boolean(visita);
-  $("#visitado").hidden = !visita;
-  $("#legenda").textContent =
-    `${visita ? `Notas de ${nomeDe(visita.uid)}` : "Suas notas"}: de 1 a 5 estrelas, com meia estrela`;
-  $("#visitado").replaceChildren();
-  if (!visita) return;
-  const texto = criar("div", "quem");
-  const voltar = criar("a", "trailer", "← Voltar para a minha lista");
-  voltar.href = "#home";
-  texto.append(criar("h1", "", `Lista de ${nomeDe(visita.uid)}`), voltar);
-  $("#visitado").append(avatar(estado.perfis[visita.uid], "grande"), texto);
+const TELAS = {
+  home: ["Home", mostrarHome], listas: ["Minhas listas", mostrarListas], lista: ["Lista", mostrarLista],
+  editor: ["Criar lista", mostrarEditor], perfil: ["Perfil", mostrarPerfil],
+  adicionar: ["Adicionar amigos", mostrarAdicionar], amigos: ["Lista de amigos", mostrarAmigos],
+  amigo: ["Amigo", mostrarAmigo], aprovacoes: ["Aprovações", () => {}],
+};
+const MENU = { listas: "listas", lista: "listas", editor: "listas", adicionar: "comunidade", amigos: "comunidade", amigo: "comunidade" };
+
+function telaAtual() {
+  const { nome, sub } = rota();
+  if (nome === "amigo") return !estado.visita ? "amigos" : sub ? "lista" : "amigo";
+  if (nome === "nova" || nome === "editar") return "editor";
+  if (nome === "aprovacoes" && !estado.admin) return "home";
+  return Object.hasOwn(TELAS, nome) ? nome : "home";
 }
 
 function mostrarTela() {
-  const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes &&
-    (!estado.visita || estado.visita.edicoes));
-  const { nome } = rota();
-  const tela = ["perfil", "adicionar", "amigos"].includes(nome) || (nome === "aprovacoes" && estado.admin)
-    ? nome : "home";
+  const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes && estado.minhas &&
+    (!estado.visita || (estado.visita.edicoes && estado.visita.minhas)));
+  const tela = telaAtual();
   document.body.classList.toggle("dentro", dentro);
   $("#topo").hidden = !dentro;
   $("#porta").hidden = dentro;
-  for (const t of ["home", "perfil", "adicionar", "amigos", "aprovacoes"]) $(`#${t}`).hidden = !dentro || t !== tela;
-  const ativo = ["adicionar", "amigos", "amigo"].includes(nome) ? "comunidade" : tela;
+  for (const t of Object.keys(TELAS)) $(`#${t}`).hidden = !dentro || t !== tela;
+  const ativo = estado.visita ? "comunidade" : MENU[tela] ?? tela;
   for (const el of document.querySelectorAll("[data-tela]")) {
     if (el.dataset.tela === ativo) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   }
-  document.title = !dentro ? "Área restrita" : { perfil: "Perfil", adicionar: "Adicionar amigos", amigos: "Lista de amigos", aprovacoes: "Aprovações" }[tela] ?? "Maratona";
+  document.title = dentro ? TELAS[tela][0] : "Área restrita";
   return dentro;
 }
 
 function atualizar() {
   if (!mostrarTela()) return;
   const foco = document.activeElement?.dataset?.chave;
-  const marcas = (estado.visita ?? estado).edicoes;
-  filmes = estado.pagina.filmes.map((f) => {
-    const m = marcas[f.numero];
-    return { ...f, status: m?.status ?? "falta", notaDela: m?.nota ?? null };
-  });
   const perfil = meuPerfil();
   $("#conta-avatar").replaceChildren(avatar(perfil));
   $("#conta-nome").textContent = $("#conta-nome-menu").textContent = perfil.nome;
-  $("#rodape").textContent = estado.pagina.rodape;
-  $("#pendencia").hidden = !(estado.admin && estado.faltaImportar);
-  mostrarVisitado();
-  mostrarResumo();
-  mostrarLista();
-  mostrarPerfil();
-  mostrarAdicionar();
-  mostrarAmigos();
+  const tela = telaAtual();
+  // Só a tela aberta é desenhada; as outras ficam vazias.
+  for (const t of Object.keys(TELAS)) if (t !== tela && t !== "lista") $(`#${t}`).replaceChildren();
+  if (tela !== "lista") $("#itens").replaceChildren();
+  TELAS[tela][1]();
   mostrarAprovacoes();
-  ajustarTitulo(true);
   if (foco) $(`[data-chave="${foco}"]`)?.focus({ preventScroll: true });
 }
 
@@ -650,8 +1054,8 @@ function fechar() {
   acoes = {};
   filmes = [];
   larguraTitulo = 0;
-  for (const id of ["titulo", "resumo", "trilha", "agora", "lista", "rodape", "perfil",
-    "adicionar", "amigos", "aprovacoes", "chegada", "visitado", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
+  for (const id of ["titulo", "resumo", "trilha", "agora", "itens", "rodape", "cabeca", "home", "listas", "editor", "perfil",
+    "adicionar", "amigos", "amigo", "aprovacoes", "chegada", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
   mostrarTela();
 }
 
@@ -674,6 +1078,7 @@ document.addEventListener("keydown", (e) => {
 });
 addEventListener("hashchange", () => {
   acoes.visitar?.(visitaNoEndereco());
+  acoes.acompanhar?.();
   atualizar();
   scrollTo(0, 0);
 });
@@ -681,7 +1086,7 @@ addEventListener("hashchange", () => {
 for (const link of document.querySelectorAll('#topo a[href="#home"]')) {
   link.addEventListener("click", () => scrollTo({ top: 0 }));
 }
-$(".filtros").addEventListener("change", mostrarLista);
+$(".filtros").addEventListener("change", mostrarItens);
 
 /* ---------- Firebase ---------- */
 
@@ -698,8 +1103,10 @@ async function iniciar() {
     try {
       await promessa;
       avisar(ok, true);
+      return true;
     } catch (erro) {
       avisar(erro instanceof Aviso ? erro.message : erro.code === "permission-denied" ? `${falha} Permissão negada pelo Firebase.` : `${falha} Tente de novo.`);
+      return false;
     }
   }
 
@@ -771,16 +1178,58 @@ async function iniciar() {
         const uid = NOME_VALIDO.test(nome) && (await fs.getDoc(nomeRef(nome))).data()?.uid;
         if (!uid) throw new Aviso(`Ninguém usa o ID ${texto}. A pessoa precisa ter entrado no site ao menos uma vez.`);
         if (uid === usuario.uid) throw new Aviso("Esse é o seu próprio ID.");
-        if (meu.dei.includes(uid)) throw new Aviso(`${nomeDe(uid)} já pode ver a sua lista.`);
+        if (meu.dei.includes(uid)) throw new Aviso(`${nomeDe(uid)} já pode ver as suas listas.`);
         await fs.setDoc(fs.doc(db, "amizades", `${usuario.uid}_${uid}`), { dono: usuario.uid, amigo: uid });
         meu.rascunho.amigo = "";
-      })(), `${texto} já pode ver a sua lista`, "Não foi possível adicionar.");
+      })(), `${texto} já pode ver as suas listas`, "Não foi possível adicionar.");
       if (atual()) atualizar();
     }
 
     const adicionarUid = (uid) => gravar(
       fs.setDoc(fs.doc(db, "amizades", `${usuario.uid}_${uid}`), { dono: usuario.uid, amigo: uid }),
-      `${nomeDe(uid)} já pode ver a sua lista`, "Não foi possível adicionar.");
+      `${nomeDe(uid)} já pode ver as suas listas`, "Não foi possível adicionar.");
+
+    // Acompanha cada lista personalizada que aparece no meu perfil, no do amigo ou no endereço.
+    const seguidas = new Set();
+    function acompanhar() {
+      if (meu.faltaListas) return;
+      const { nome, id } = rota();
+      const ids = [...Object.keys(meu.minhas ?? {}), ...Object.keys(meu.visita?.minhas ?? {}),
+        ...(["lista", "editar"].includes(nome) ? [id] : [])];
+      for (const lista of ids) {
+        if (lista === PRINCIPAL || seguidas.has(lista)) continue;
+        if (!ID_LISTA.test(lista)) { if (lista) meu.colecoes[lista] = null; continue; }
+        seguidas.add(lista);
+        assinaturas.push(fs.onSnapshot(fs.doc(db, "colecoes", lista), (d) => {
+          meu.colecoes[lista] = d.exists() ? d.data() : null;
+          atualizar();
+        }, () => { if (atual()) { meu.colecoes[lista] = null; atualizar(); } }));
+      }
+    }
+
+    const minhaRef = (id) => fs.doc(db, "listas", usuario.uid, "minhas", id);
+    const mudarMinha = (id, dados) => fs.setDoc(minhaRef(id), dados, { merge: true });
+
+    async function salvarFilme(f, status, nota) {
+      const agora = fs.serverTimestamp();
+      const salvo = f.lista === PRINCIPAL
+        ? fs.setDoc(fs.doc(db, "listas", usuario.uid, "filmes", String(f.numero)), { status, nota })
+        : mudarMinha(f.lista, { marcas: { [f.numero]: { status, nota } }, ultima: f.numero, editada: agora });
+      // A data só ordena as listas: se falhar, a nota continua salva.
+      if (f.lista === PRINCIPAL && !meu.faltaListas) mudarMinha(PRINCIPAL, { editada: agora }).catch(() => {});
+      await gravar(salvo, `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`);
+    }
+
+    async function salvarLista(id, dados) {
+      const ref = id ? fs.doc(db, "colecoes", id) : fs.doc(fs.collection(db, "colecoes"));
+      const lote = fs.writeBatch(db);
+      lote.set(ref, { ...dados, dono: usuario.uid, editada: fs.serverTimestamp() });
+      lote.set(minhaRef(ref.id), { fora: false, editada: fs.serverTimestamp() }, { merge: true });
+      const salvou = await gravar(lote.commit(), "Lista salva", "Não foi possível salvar a lista.");
+      if (!salvou || !atual()) return;
+      meu.editor = null;
+      location.hash = `#lista/${ref.id}`;
+    }
 
     let pararVisita = () => {};
     function visitar(uid) {
@@ -789,21 +1238,29 @@ async function iniciar() {
       pararVisita = () => {};
       meu.visita = null;
       if (!uid || uid === usuario.uid) return;
-      const visita = meu.visita = { uid, edicoes: null };
+      const visita = meu.visita = { uid, edicoes: null, minhas: null };
       avisar("Carregando…");
-      pararVisita = fs.onSnapshot(fs.collection(db, "listas", uid, "filmes"), (docs) => {
+      const receber = (parte) => (docs) => {
         if (!atual() || meu.visita !== visita) return;
-        if (!visita.edicoes) avisar("");
-        visita.edicoes = porId(docs);
+        const faltava = !visita.edicoes || !visita.minhas;
+        visita[parte] = docs ? porId(docs) : {};
+        if (faltava && visita.edicoes && visita.minhas) avisar("");
+        acompanhar();
         atualizar();
-      }, () => { if (atual() && meu.visita === visita) sairDaVisita(); });
+      };
+      const partes = [
+        fs.onSnapshot(fs.collection(db, "listas", uid, "filmes"), receber("edicoes"),
+          () => { if (atual() && meu.visita === visita) sairDaVisita(); }),
+        fs.onSnapshot(fs.collection(db, "listas", uid, "minhas"), receber("minhas"), () => receber("minhas")(null)),
+      ];
+      pararVisita = () => partes.forEach((p) => p());
     }
 
     function sairDaVisita() {
       visitar(null);
       location.hash = "#amigos";
       atualizar();
-      avisar("Você não tem acesso a essa lista. A pessoa precisa adicionar você.");
+      avisar("Você não tem acesso a essas listas. A pessoa precisa adicionar você.");
     }
 
     // A lista antiga era compartilhada. O Firebase só a entrega à dona, que recebe uma cópia.
@@ -832,9 +1289,13 @@ async function iniciar() {
         fs.updateDoc(fs.doc(db, "acessos", uid), { status }),
         `${meu.acessos[uid].nome} ${status === "aprovado" ? "já pode entrar no site" : "não tem acesso ao site"}`,
         "Não foi possível registrar a decisão."),
-      salvarFilme: (f, status, nota) => gravar(
-        fs.setDoc(fs.doc(db, "listas", usuario.uid, "filmes", String(f.numero)), { status, nota }),
-        `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`),
+      salvarFilme,
+      salvarLista,
+      acompanhar,
+      favoritar: (l, favorita) => gravar(mudarMinha(l.id, { favorita }),
+        favorita ? `${l.nome} agora é favorita` : `${l.nome} saiu das favoritas`, "Não foi possível mudar a favorita."),
+      guardarLista: (l, fora) => gravar(mudarMinha(l.id, fora ? { fora } : { fora, editada: fs.serverTimestamp() }),
+        fora ? `${l.nome} saiu do seu perfil` : `${l.nome} está no seu perfil`, "Não foi possível mudar o seu perfil."),
       salvarFoto: (uid, foto) => gravar(
         (uid === usuario.uid ? garantirPerfil() : Promise.resolve())
           .then(() => fs.updateDoc(fs.doc(db, "perfis", uid), { foto })),
@@ -844,7 +1305,7 @@ async function iniciar() {
       adicionarUid,
       removerAmigo: (uid) => gravar(
         fs.deleteDoc(fs.doc(db, "amizades", `${usuario.uid}_${uid}`)),
-        `${nomeDe(uid)} não vê mais a sua lista`, "Não foi possível remover."),
+        `${nomeDe(uid)} não vê mais as suas listas`, "Não foi possível remover."),
       visitar,
     };
     avisar("Carregando…");
@@ -872,6 +1333,17 @@ async function iniciar() {
           fechar();
           avisar("O site foi atualizado e falta publicar as regras novas no Firebase. Depois, recarregue a página.");
         }, () => falhou(erro));
+      }),
+      fs.onSnapshot(fs.collection(db, "listas", usuario.uid, "minhas"), (docs) => {
+        meu.minhas = porId(docs);
+        acompanhar();
+        atualizar();
+      }, () => {
+        // Regras antigas: a lista principal continua funcionando sem as personalizadas.
+        if (!atual()) return;
+        meu.minhas = {};
+        meu.faltaListas = true;
+        atualizar();
       }),
       fs.onSnapshot(fs.collection(db, "perfis"), (docs) => {
         meu.perfis = porId(docs);

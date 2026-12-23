@@ -141,7 +141,7 @@ body {
 
 .marca { display: none; }
 
-/* Home */
+/* Página de uma lista */
 main { padding-block: clamp(1.25rem, 3vw, 2.5rem) 3rem; }
 #titulo { margin: 0 0 1.25rem; line-height: 1.1; letter-spacing: -0.03em; overflow: hidden; }
 #titulo span { display: block; width: max-content; white-space: nowrap; }
@@ -194,7 +194,7 @@ select {
 }
 .importancia select { margin-left: 0.5rem; }
 
-#lista section { margin-bottom: 2.5rem; }
+#itens section { margin-bottom: 2.5rem; }
 h2 {
   display: flex;
   justify-content: space-between;
@@ -225,9 +225,11 @@ ol { list-style: none; margin: 0; padding: 0; }
   background: var(--painel);
   border-radius: 6px;
 }
+.simples { grid-template-columns: 2.75rem 1fr 15rem; align-items: center; }
+.simples .poster { align-self: center; aspect-ratio: 1; font-size: 1.125rem; }
 .poster img { width: 100%; height: 100%; object-fit: cover; }
 .pulado .poster img { filter: grayscale(0.8); opacity: 0.7; }
-.info { min-width: 0; }
+.info { min-width: 0; overflow-wrap: anywhere; }
 h3 { margin: 0; font-size: 1.25rem; line-height: 1.25; text-wrap: balance; }
 .sinopse { max-width: 62ch; margin-top: 0.375rem; }
 .sinopse p { margin: 0; }
@@ -308,7 +310,7 @@ footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
 }
 #pendencia { margin: 0 0 1.25rem; padding: 0.75rem 1rem; background: var(--painel); border: 1px solid var(--destaque); border-radius: 6px; }
 #pendencia a { color: var(--destaque); font-weight: 600; }
-#adicionar h1, #amigos h1, #aprovacoes h1 { margin: 0; font-size: clamp(1.875rem, 6vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; }
+main h1:not(#titulo, .quem h1) { margin: 0; font-size: clamp(1.875rem, 6vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; }
 .topo-pagina { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
 .amigos { margin: 2rem 0; }
 .amigos > .nenhum { margin-top: 0.75rem; }
@@ -345,7 +347,7 @@ footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
 .acoes-pedido { display: flex; gap: 0.5rem; }
 #conta-nome-menu { margin: 0; font-weight: 700; cursor: default; overflow-wrap: anywhere; border-bottom: 1px solid var(--linha); border-radius: 0; }
 .amigos .nenhum { max-width: 60ch; margin: 0.25rem 0 0; }
-.amigos ul { list-style: none; margin: 0; padding: 0; }
+.amigos ul, .listas { list-style: none; margin: 0; padding: 0; }
 .amigo {
   display: flex;
   align-items: center;
@@ -357,15 +359,93 @@ footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
 .amigo strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 a.botao { text-decoration: none; }
 
-/* Lista de um amigo */
-#visitado { display: flex; align-items: center; gap: 1.25rem; margin-bottom: 1.5rem; }
-#visitado .quem h1 { font-size: clamp(1.75rem, 6vw, 3rem); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+/* Perfil de um amigo */
+.visitado { display: flex; align-items: center; gap: 1.25rem; }
+.visitado .quem h1 { font-size: clamp(1.75rem, 6vw, 3rem); letter-spacing: -0.03em; overflow-wrap: anywhere; }
 p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); border-radius: 6px; }
+
+/* Cabeçalho da lista */
+#cabeca { margin-bottom: 1.5rem; }
+#cabeca h1, #home h1 { overflow-wrap: anywhere; }
+#cabeca p { max-width: 65ch; margin: 0.5rem 0 0; overflow-wrap: anywhere; }
+
+/* Links para listas */
+.lista-link {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.875rem 0;
+  color: var(--texto);
+  text-decoration: none;
+  border-bottom: 1px solid var(--linha);
+}
+.lista-link:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
+.lista-nome { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
+.lista-nome strong { min-width: 0; font-size: 1.125rem; line-height: 1.3; overflow-wrap: anywhere; }
+.lista-link small { color: var(--suave); font-size: 0.9375rem; }
+.selo { flex: none; color: var(--destaque); font-size: 0.875rem; font-weight: 600; }
+.progresso { display: block; height: 0.375rem; overflow: hidden; background: var(--vazio); border-radius: 2px; }
+.progresso i { display: block; height: 100%; background: var(--verde); }
+.links { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin: 0.5rem 0 0; }
+
+/* Home */
+.numeros { display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 0.75rem 0 0; font-size: 1.125rem; }
+.numeros strong { font-size: 1.75rem; }
+.destaque {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  align-items: center;
+  gap: 1.75rem;
+  margin-top: 1.75rem;
+  padding: 1.5rem;
+  background: var(--painel);
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+}
+.destaque .poster { background: var(--fundo); font-size: 2.5rem; }
+.destaque h2 { padding: 0; border: 0; font-size: clamp(1.5rem, 4vw, 2.5rem); line-height: 1.1; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.destaque .progresso { max-width: 24rem; margin-top: 0.5rem; }
+.destaque .trailer { margin: 0; min-height: 2.75rem; }
+.colunas { display: grid; grid-template-columns: 3fr 2fr; gap: 0 3rem; }
+.colunas > * { min-width: 0; }
+.amigos .melhores { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.25rem; margin-top: 1rem; }
+.melhores a { display: grid; gap: 0.375rem; color: var(--texto); text-decoration: none; }
+.melhores strong { line-height: 1.25; overflow-wrap: anywhere; }
+.melhores a:hover strong { text-decoration: underline; }
+.melhores .poster { align-self: auto; }
+.melhores .estrelas { --e: 1.125rem; height: 1.25rem; }
+
+/* Criar e editar lista */
+.editor { max-width: 44rem; }
+.rotulo { display: grid; gap: 0.375rem; margin-top: 1.25rem; font-weight: 600; }
+.editor :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-weight: 400;
+  color: var(--texto);
+  background: var(--painel);
+  border: 1px solid var(--suave);
+  border-radius: 6px;
+}
+.editor textarea { resize: vertical; }
+.editor h2 { margin-top: 2rem; }
+.editor > .botao { margin-top: 0.75rem; }
+.editor .acoes-foto { margin-top: 2rem; }
+.itens li { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--linha); }
+.ordem { flex: none; width: 1.75rem; color: var(--suave); font-variant-numeric: tabular-nums; }
+.botao.curto { flex: none; justify-content: center; width: 2.75rem; padding: 0; }
+.botao:disabled { opacity: 0.4; cursor: default; }
 
 /* Telas médias e celular: o filme passa a ter duas colunas */
 @media (max-width: 52rem) {
-  #visitado .avatar { width: 5rem; height: 5rem; font-size: 2.25rem; }
+  .colunas { grid-template-columns: 1fr; }
+  .amigos .melhores { grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+  .visitado .avatar { width: 5rem; height: 5rem; font-size: 2.25rem; }
   .filme { grid-template-columns: 6rem 1fr; gap: 0.75rem 1rem; }
+  .simples { grid-template-columns: 2.75rem 1fr; }
+  .simples .info { align-self: center; }
   .info { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 1.25rem; }
   .info > *, .sinopse > * { flex: 0 0 100%; }
   .sinopse { display: contents; }
@@ -421,7 +501,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
     background: var(--painel);
     border-top: 1px solid var(--linha);
   }
-  #topo nav > * { flex: 1 1 0; min-width: 0; }
+  #topo nav > * { flex: 1 1 auto; min-width: 0; }
   #topo nav > a, #topo nav .menu > summary {
     position: relative;
     flex-direction: column;
@@ -429,7 +509,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
     gap: 0.125rem;
     height: 3.75rem;
     padding: 0;
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
     border-radius: 0;
   }
   #topo nav .menu > summary::after { display: none; }
@@ -442,11 +522,12 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
     mask: var(--icone) center / contain no-repeat;
   }
   [data-tela="home"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11l8-7 8 7v9h-5v-6H9v6H4z'/%3E%3C/svg%3E"); }
+  [data-tela="listas"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01'/%3E%3C/svg%3E"); }
   [data-tela="perfil"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 20.5c1-4 4-6 8-6s7 2 8 6'/%3E%3C/svg%3E"); }
   [data-tela="comunidade"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='3.5'/%3E%3Cpath d='M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.700 3.500 5.500'/%3E%3C/svg%3E"); }
   [data-tela="aprovacoes"] { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 4.500-3.200 7.700-8 9-4.800-1.300-8-4.500-8-9V6z'/%3E%3Cpath d='M8.500 12l2.500 2.500 4.500-5'/%3E%3C/svg%3E"); }
   #topo nav .submenu { top: auto; bottom: calc(100% + 0.5rem); }
-  #topo nav .menu:nth-of-type(2) .submenu { left: auto; right: 0.5rem; }
+  #topo nav .menu:nth-of-type(3) .submenu { left: auto; right: 0.5rem; }
   .submenu > * { min-height: 2.75rem; }
   .quantos { position: absolute; top: 0.25rem; left: calc(50% + 0.375rem); min-width: 1.25rem; font-size: 0.75rem; line-height: 1.25rem; }
   .conta { flex: none; }
@@ -494,6 +575,10 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
   .acoes-foto .botao { flex: 1 1 auto; justify-content: center; }
   .campo input { flex-basis: 9rem; max-width: none; }
   .campo .botao { flex: 0 1 auto; justify-content: center; }
+  .destaque { grid-template-columns: 6.5rem 1fr; gap: 1rem; padding: 1rem; }
+  .destaque .acoes-foto { gap: 0 1rem; margin-top: 0.75rem; }
+  .itens li { gap: 0.375rem; }
+  .ordem { width: 1.25rem; }
   .topo-pagina .botao { width: 100%; justify-content: center; }
   .convite .avatar { width: 4rem; height: 4rem; font-size: 1.75rem; }
   .convite .quem { flex: 1 1 10rem; }

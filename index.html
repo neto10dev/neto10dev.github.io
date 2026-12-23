@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex">
   <title>Área restrita</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=2b23a809">
-  <script type="module" src="site.js?v=3f983e53"></script>
+  <link rel="stylesheet" href="style.css?v=40a3e726">
+  <script type="module" src="site.js?v=cf9fc4d6"></script>
 </head>
 <body>
   <header id="topo" hidden>
@@ -17,6 +17,14 @@
       <a href="#home" class="marca">Maratona</a>
       <nav aria-label="Principal">
         <a href="#home" data-tela="home">Home</a>
+        <details class="menu">
+          <summary data-tela="listas">Listas</summary>
+          <div class="submenu">
+            <a href="#lista/maratona">Maratona</a>
+            <a href="#listas">Minhas listas</a>
+            <a href="#nova">Criar lista</a>
+          </div>
+        </details>
         <details class="menu">
           <summary data-tela="perfil">Perfil</summary>
           <div class="submenu">
@@ -54,15 +62,19 @@
 
   <p id="aviso" class="largura" role="status">Carregando…</p>
 
-  <main id="home" class="largura" hidden>
+  <main id="home" class="largura" hidden></main>
+  <main id="listas" class="largura" hidden></main>
+  <main id="editor" class="largura" hidden></main>
+
+  <main id="lista" class="largura" hidden>
     <p id="pendencia" hidden>Faltam os pôsteres, trailers e sinopses: a importação ainda não foi feita.
       <a href="http://localhost:8770/importar.html" target="_blank" rel="noopener">Abrir a importação</a> (só funciona no seu computador)</p>
     <h1 id="titulo"></h1>
-    <div id="visitado" hidden></div>
+    <div id="cabeca"></div>
     <p id="resumo"></p>
     <div id="trilha" aria-hidden="true"></div>
     <p id="agora" hidden></p>
-    <p class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true"></span>
+    <p id="escala" class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true"></span>
       <span id="legenda"></span></p>
 
     <div class="filtros">
@@ -83,13 +95,14 @@
       </label>
     </div>
 
-    <div id="lista"></div>
+    <div id="itens"></div>
     <footer id="rodape"></footer>
   </main>
 
   <main id="perfil" class="largura" hidden></main>
   <main id="adicionar" class="largura" hidden></main>
   <main id="amigos" class="largura" hidden></main>
+  <main id="amigo" class="largura" hidden></main>
   <main id="aprovacoes" class="largura" hidden></main>
 </body>
 </html>
