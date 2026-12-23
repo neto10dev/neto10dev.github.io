@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" href="icones/icone-180.png">
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-title" content="Meia Estrela">
-  <link rel="stylesheet" href="style.css?v=97fc3800">
-  <script type="module" src="site.js?v=09fe1d15"></script>
+  <link rel="stylesheet" href="style.css?v=83782faa">
+  <script type="module" src="site.js?v=08618f98"></script>
 </head>
 <body>
   <header id="topo" hidden>
@@ -94,14 +94,7 @@
         <label><input type="radio" name="status" value="vistos"> Assistidos</label>
         <label><input type="radio" name="status" value="pulados"> Pulados</label>
       </fieldset>
-      <label class="importancia">Importância
-        <select id="minimo">
-          <option value="1">Todas</option>
-          <option value="3">Média ou mais</option>
-          <option value="4">Alta ou mais</option>
-          <option value="5">Só essenciais</option>
-        </select>
-      </label>
+      <div class="importancia">Importância <span id="minimo"></span></div>
     </div>
 
     <div id="itens"></div>

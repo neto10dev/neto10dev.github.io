@@ -9,6 +9,7 @@ const FIREBASE = {
 };
 const SDK = "https://www.gstatic.com/firebasejs/13.5.1/";
 const NIVEIS = ["", "Opcional", "Baixa", "Média", "Alta", "Essencial"];
+let nivelMinimo = 1; // filtro de importância da lista
 const ROTULOS = {
   visto: "✓ Assistido", falta: "Falta ver", assistindo: "▶ Assistindo agora", pulado: "Pulou",
 };
@@ -130,6 +131,143 @@ function interruptor(chave, texto, ligado, aoMudar) {
   entrada.onchange = () => aoMudar(entrada.checked);
   return compor("label", "interruptor", entrada, texto);
 }
+// Caixa de seleção do site: a lista aberta segue o mesmo visual em qualquer navegador e, no celular, sobe como um painel.
+// opcoes: [valor, nome, enfeite?]. Se aoMudar devolver false, a escolha não vale.
+let listaAberta = null;
+function seletor(chave, rotulo, valor, opcoes, aoMudar, classe = "") {
+  const botao = acionar(`seletor ${classe}`.trim(), undefined, () => (listaAberta?.chave === chave ? fecharLista() : abrirLista(botao)));
+  const mostrar = () => {
+    const [, nome, enfeite] = opcoes.find(([v]) => v === valor) ?? opcoes[0];
+    botao.replaceChildren(...(enfeite ? [enfeite()] : []), criar("span", "nome-opcao", nome));
+  };
+  botao.dataset.chave = chave;
+  botao.setAttribute("role", "combobox");
+  botao.setAttribute("aria-haspopup", "listbox");
+  botao.setAttribute("aria-expanded", "false");
+  botao.setAttribute("aria-label", rotulo);
+  botao.dados = {
+    rotulo, opcoes, atual: () => valor,
+    escolher(novo) {
+      if (novo === valor || aoMudar(novo) === false) return;
+      valor = novo;
+      mostrar();
+    },
+  };
+  botao.onkeydown = teclaNoSeletor;
+  mostrar();
+  return botao;
+}
+function abrirLista(botao) {
+  fecharLista();
+  fecharMenus();
+  const { rotulo, opcoes, atual } = botao.dados;
+  const lista = criar("ul", "opcoes");
+  lista.id = "opcoes";
+  lista.setAttribute("role", "listbox");
+  lista.setAttribute("aria-label", rotulo);
+  const itens = opcoes.map(([valor, nome, enfeite], i) => {
+    const item = compor("li", "", ...(enfeite ? [enfeite()] : []), criar("span", "nome-opcao", nome));
+    item.id = `opcao-${i}`;
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(valor === atual()));
+    item.onclick = () => escolherOpcao(i);
+    item.onpointermove = () => marcarOpcao(i, false);
+    return item;
+  });
+  lista.append(...itens);
+  const titulo = criar("p", "", rotulo);
+  titulo.setAttribute("aria-hidden", "true");
+  const fundo = compor("div", "fundo-opcoes", compor("div", "painel-opcoes", titulo, lista));
+  fundo.onclick = (e) => { if (e.target === fundo) fecharLista(); };
+  // O foco continua no botão, para o teclado seguir funcionando.
+  fundo.onpointerdown = (e) => { if (e.pointerType === "mouse") e.preventDefault(); };
+  document.body.append(fundo);
+  listaAberta = { chave: botao.dataset.chave, botao, fundo, itens, marcada: 0, busca: "", ultima: 0 };
+  botao.setAttribute("aria-expanded", "true");
+  botao.setAttribute("aria-controls", "opcoes");
+  botao.focus({ preventScroll: true });
+  posicionarLista();
+  marcarOpcao(Math.max(0, opcoes.findIndex(([v]) => v === atual())));
+}
+// No computador a lista fica colada na caixa, para baixo ou, sem espaço, para cima.
+function posicionarLista() {
+  const { botao, fundo } = listaAberta;
+  const caixa = botao.getBoundingClientRect();
+  const painel = fundo.firstChild;
+  const abaixo = innerHeight - caixa.bottom - 16;
+  const acima = caixa.top - 16;
+  const sobe = abaixo < Math.min(painel.scrollHeight, 320) && acima > abaixo;
+  fundo.classList.toggle("sobe", sobe);
+  const largura = Math.min(Math.max(caixa.width, 224), innerWidth - 16);
+  painel.style.setProperty("--x", `${Math.max(8, Math.min(caixa.left, innerWidth - largura - 8))}px`);
+  painel.style.setProperty("--y", `${sobe ? innerHeight - caixa.top + 6 : caixa.bottom + 6}px`);
+  painel.style.setProperty("--largura", `${largura}px`);
+  painel.style.setProperty("--altura", `${Math.min(320, sobe ? acima : abaixo)}px`);
+}
+function marcarOpcao(i, rolar = true) {
+  const { itens, botao } = listaAberta;
+  listaAberta.marcada = i;
+  itens.forEach((item, n) => item.classList.toggle("marcada", n === i));
+  botao.setAttribute("aria-activedescendant", itens[i].id);
+  if (rolar) itens[i].scrollIntoView({ block: "nearest" });
+}
+function escolherOpcao(i) {
+  const { dados } = listaAberta.botao;
+  fecharLista();
+  dados.escolher(dados.opcoes[i][0]);
+}
+function fecharLista() {
+  if (!listaAberta) return;
+  const { botao, fundo } = listaAberta;
+  listaAberta = null;
+  fundo.remove();
+  botao.setAttribute("aria-expanded", "false");
+  botao.removeAttribute("aria-controls");
+  botao.removeAttribute("aria-activedescendant");
+}
+// A tela foi redesenhada com a lista aberta: liga a lista à caixa nova, ou fecha se ela sumiu.
+function religarLista() {
+  if (!listaAberta || listaAberta.botao.isConnected) return;
+  const novo = $(`[data-chave="${listaAberta.chave}"]`);
+  const { marcada, itens } = listaAberta;
+  if (novo?.dados?.opcoes.length === itens.length) { abrirLista(novo); marcarOpcao(marcada); } else fecharLista();
+}
+function teclaNoSeletor(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!listaAberta) {
+    if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    abrirLista(e.currentTarget);
+    return;
+  }
+  const { itens, marcada } = listaAberta;
+  const ir = { ArrowDown: Math.min(marcada + 1, itens.length - 1), ArrowUp: Math.max(marcada - 1, 0), Home: 0, End: itens.length - 1 }[e.key];
+  if (e.key === "Tab") { fecharLista(); return; }
+  if (ir !== undefined) marcarOpcao(ir);
+  else if (e.key === "Escape") fecharLista();
+  else if (e.key === "Enter" || (e.key === " " && !listaAberta.busca)) escolherOpcao(marcada);
+  else if (e.key.length === 1) {
+    // Digitar o começo do nome leva até a opção.
+    listaAberta.busca = Date.now() - listaAberta.ultima < 700 ? listaAberta.busca + e.key : e.key;
+    listaAberta.ultima = Date.now();
+    const busca = semAcento(listaAberta.busca).toLowerCase();
+    const achada = itens.findIndex((item) => semAcento(item.querySelector(".nome-opcao").textContent).toLowerCase().startsWith(busca));
+    if (achada >= 0) marcarOpcao(achada);
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+// Se a página se mexe (um pôster que carrega já basta), a lista acompanha a caixa; só fecha se a caixa sair da tela.
+function acompanharCaixa() {
+  if (!listaAberta) return;
+  const { top, bottom } = listaAberta.botao.getBoundingClientRect();
+  if (!matchMedia("(max-width: 40rem)").matches && (bottom < $("#topo").offsetHeight || top > innerHeight)) fecharLista();
+  else posicionarLista();
+}
+addEventListener("scroll", acompanharCaixa, { passive: true });
+addEventListener("resize", acompanharCaixa);
+addEventListener("hashchange", () => fecharLista());
+
 async function copiarTexto(texto, aviso = "Link copiado") {
   try {
     await navigator.clipboard.writeText(texto);
@@ -1483,22 +1621,12 @@ function editorNota(f, escolher) {
 
 function editorStatus(f) {
   if (modo !== "meu") return criar("p", `status ${f.status}`, ROTULOS[f.status]);
-  const select = criar("select", `status ${f.status}`);
-  select.dataset.chave = `${f.numero}-status`;
-  select.setAttribute("aria-label", `Status de ${f.filme}`);
-  for (const [valor, rotulo] of Object.entries(ROTULOS)) {
-    select.append(new Option(rotulo, valor, false, valor === f.status));
-  }
-  select.onchange = () => {
-    const novo = select.value;
-    if (novo !== "visto" && f.notaDela != null &&
-        !confirm(`Isso apaga a nota de ${f.filme}. Continuar?`)) {
-      select.value = f.status;
-      return;
-    }
+  // A bolinha de cor já diz o que o ✓ e o ▶ diriam.
+  const opcoes = Object.entries(ROTULOS).map(([valor, rotulo]) => [valor, rotulo.replace(/^[✓▶] /, ""), () => criar("i", `bolinha ${valor}`)]);
+  return seletor(`${f.numero}-status`, `Status de ${f.filme}`, f.status, opcoes, (novo) => {
+    if (novo !== "visto" && f.notaDela != null && !confirm(`Isso apaga a nota de ${f.filme}. Continuar?`)) return false;
     mudarStatus(f, novo, novo === "visto" ? f.notaDela : null);
-  };
-  return select;
+  }, `status ${f.status}`);
 }
 
 function sinopse(f) {
@@ -1566,7 +1694,7 @@ function mostrarItens() {
   $(".filtros").hidden = modo === "previa" || !filmes.length;
   $(".importancia").hidden = !temNivel;
   const filtro = modo === "previa" ? FILTROS.todos : FILTROS[$("[name=status]:checked").value];
-  const visiveis = filmes.filter((f) => filtro(f) && (!temNivel || modo === "previa" || f.nota >= Number($("#minimo").value)));
+  const visiveis = filmes.filter((f) => filtro(f) && (!temNivel || modo === "previa" || f.nota >= nivelMinimo));
   const lista = $("#itens");
   lista.replaceChildren();
   for (const fase of new Set(visiveis.map((f) => f.fase))) {
@@ -1833,15 +1961,8 @@ function mostrarEnvio() {
   if (!listas.some((l) => l.id === r.lista)) r.lista = listas[0].id;
 
   const form = criar("form", "editor");
-  const escolher = (texto, campo, opcoes) => {
-    const rotulo = criar("label", "rotulo", texto);
-    const select = criar("select");
-    select.dataset.chave = `envio-${campo}`;
-    select.append(...opcoes.map(([valor, nome]) => new Option(nome, valor, false, valor === r[campo])));
-    select.onchange = () => { r[campo] = select.value; atualizar(); };
-    rotulo.append(select);
-    return rotulo;
-  };
+  const escolher = (texto, campo, opcoes) => compor("div", "rotulo", texto,
+    seletor(`envio-${campo}`, texto, r[campo], opcoes, (novo) => { r[campo] = novo; atualizar(); }));
   form.append(criar("p", "nenhum", duelo
     ? "Vocês dão notas para os mesmos títulos e o site compara lado a lado. O duelo começa quando a pessoa aceitar; aí um vê as notas do outro nessa lista."
     : "A pessoa recebe um aviso aqui no site. A lista só entra no perfil dela se ela aceitar."));
@@ -1858,7 +1979,7 @@ function mostrarEnvio() {
     rotulo.append(campo);
     form.append(rotulo);
   }
-  form.append(escolher("Amigo", "amigo", amigos.map((uid) => [uid, nomeDe(uid)])),
+  form.append(escolher("Amigo", "amigo", amigos.map((uid) => [uid, nomeDe(uid), () => avatar(estado.perfis[uid])])),
     escolher("Lista", "lista", listas.map((l) => [l.id, l.nome])));
   const enviar = criar("button", "botao", duelo ? "Desafiar" : "Enviar convite");
   const botoes = criar("div", "acoes-foto");
@@ -3325,6 +3446,7 @@ function atualizar() {
   TELAS[tela][1]();
   mostrarAprovacoes();
   mostrarChegada();
+  religarLista();
   if (!foco) return;
   const campo = $(`[data-chave="${foco}"]`);
   campo?.focus({ preventScroll: true });
@@ -3372,6 +3494,8 @@ for (const link of document.querySelectorAll('#topo a[href="#home"]')) {
   link.addEventListener("click", () => scrollTo({ top: 0 }));
 }
 $(".filtros").addEventListener("change", mostrarItens);
+$("#minimo").replaceWith(seletor("importancia", "Importância", 1,
+  [[1, "Todas"], [3, "Média ou mais"], [4, "Alta ou mais"], [5, "Só essenciais"]], (novo) => { nivelMinimo = novo; mostrarItens(); }));
 
 /* ---------- Firebase ---------- */
 
