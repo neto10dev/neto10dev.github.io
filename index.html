@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex">
   <title>Área restrita</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=40a3e726">
-  <script type="module" src="site.js?v=cf9fc4d6"></script>
+  <link rel="stylesheet" href="style.css?v=818af194">
+  <script type="module" src="site.js?v=cafc12c5"></script>
 </head>
 <body>
   <header id="topo" hidden>
@@ -33,10 +33,12 @@
           </div>
         </details>
         <details class="menu">
-          <summary data-tela="comunidade">Comunidade</summary>
+          <summary data-tela="comunidade">Comunidade <span id="quantos-comunidade" class="quantos" hidden></span></summary>
           <div class="submenu">
             <a href="#adicionar">Adicionar amigos</a>
             <a href="#amigos">Lista de amigos</a>
+            <a href="#duelos">Duelos</a>
+            <a href="#convites">Convites <span id="quantos-convites" class="quantos" hidden></span></a>
           </div>
         </details>
         <a href="#aprovacoes" data-tela="aprovacoes" id="ir-aprovacoes" hidden>Aprovações <span id="quantos" class="quantos" hidden></span></a>
@@ -103,6 +105,10 @@
   <main id="adicionar" class="largura" hidden></main>
   <main id="amigos" class="largura" hidden></main>
   <main id="amigo" class="largura" hidden></main>
+  <main id="convites" class="largura" hidden></main>
+  <main id="envio" class="largura" hidden></main>
+  <main id="duelos" class="largura" hidden></main>
+  <main id="duelo" class="largura" hidden></main>
   <main id="aprovacoes" class="largura" hidden></main>
 </body>
 </html>

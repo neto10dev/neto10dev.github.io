@@ -344,7 +344,7 @@ main h1:not(#titulo, .quem h1) { margin: 0; font-size: clamp(1.875rem, 6vw, 3rem
 .pedido { flex-wrap: wrap; }
 .pedido .quem { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .pedido .quem p { margin: 0; color: var(--suave); }
-.acoes-pedido { display: flex; gap: 0.5rem; }
+.acoes-pedido { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 #conta-nome-menu { margin: 0; font-weight: 700; cursor: default; overflow-wrap: anywhere; border-bottom: 1px solid var(--linha); border-radius: 0; }
 .amigos .nenhum { max-width: 60ch; margin: 0.25rem 0 0; }
 .amigos ul, .listas { list-style: none; margin: 0; padding: 0; }
@@ -417,7 +417,7 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 /* Criar e editar lista */
 .editor { max-width: 44rem; }
 .rotulo { display: grid; gap: 0.375rem; margin-top: 1.25rem; font-weight: 600; }
-.editor :is(input, textarea) {
+.editor :is(input, textarea, select) {
   width: 100%;
   min-width: 0;
   min-height: 2.75rem;
@@ -437,6 +437,38 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 .ordem { flex: none; width: 1.75rem; color: var(--suave); font-variant-numeric: tabular-nums; }
 .botao.curto { flex: none; justify-content: center; width: 2.75rem; padding: 0; }
 .botao:disabled { opacity: 0.4; cursor: default; }
+
+/* Mais opções de uma lista */
+main .menu > summary { padding-inline: 1.25rem; border: 1px solid var(--suave); }
+main .submenu { z-index: 5; }
+.renomear { margin-top: 1rem; }
+
+/* Duelo */
+.lista-link.duelo-link { display: flex; align-items: center; gap: 0.75rem; }
+.duelo-link .avatar { flex: none; }
+.duelo-link small { display: block; }
+.duelo-link strong { overflow-wrap: anywhere; }
+#duelo > h1 { overflow-wrap: anywhere; }
+.placar { display: grid; grid-template-columns: 1fr 1fr; margin-top: 1.75rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
+.lado { display: grid; justify-items: center; align-content: start; gap: 0.125rem; min-width: 0; padding: 1.25rem 0.75rem; text-align: center; }
+.lado + .lado { border-left: 1px solid var(--linha); }
+.lado .avatar { width: 4rem; height: 4rem; font-size: 1.75rem; }
+.nome-lado { max-width: 100%; margin-top: 0.5rem; overflow-wrap: anywhere; }
+.media { font-size: 3rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lado small { color: var(--suave); font-size: 0.9375rem; }
+.veredito { max-width: 65ch; margin: 1rem 0 0; font-size: 1.125rem; }
+.so-ambos { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; margin-top: 1rem; cursor: pointer; }
+.so-ambos input { width: 1.25rem; height: 1.25rem; margin: 0; }
+.comparacao { width: 100%; margin-top: 0.5rem; border-collapse: collapse; table-layout: fixed; }
+.comparacao :is(th, td) { padding: 0.75rem 0.5rem; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
+.comparacao :is(th, td):first-child { padding-left: 0; }
+.comparacao thead th { border-bottom: 2px solid var(--texto); }
+.comparacao thead th:not(:first-child) { width: 12rem; }
+.comparacao tbody th { font-weight: 600; }
+.comparacao td strong { display: inline-block; min-width: 2rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+.comparacao .estrelas { --e: 1.25rem; display: inline-block; height: 1.25rem; vertical-align: -0.25rem; }
+.comparacao .maior strong { color: var(--destaque); font-weight: 700; }
+.sem-nota { color: var(--suave); font-size: 0.9375rem; }
 
 /* Telas médias e celular: o filme passa a ter duas colunas */
 @media (max-width: 52rem) {
@@ -575,6 +607,12 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
   .acoes-foto .botao { flex: 1 1 auto; justify-content: center; }
   .campo input { flex-basis: 9rem; max-width: none; }
   .campo .botao { flex: 0 1 auto; justify-content: center; }
+  .mais-opcoes { flex: 1 1 auto; }
+  .mais-opcoes > summary { justify-content: center; }
+  .mais-opcoes .submenu { left: 0; right: 0; min-width: 0; }
+  .comparacao thead th:not(:first-child) { width: 5.75rem; }
+  .comparacao .estrelas { --e: 0.875rem; display: block; height: 1rem; }
+  .media { font-size: 2.5rem; }
   .destaque { grid-template-columns: 6.5rem 1fr; gap: 1rem; padding: 1rem; }
   .destaque .acoes-foto { gap: 0 1rem; margin-top: 0.75rem; }
   .itens li { gap: 0.375rem; }

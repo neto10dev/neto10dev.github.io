@@ -36,6 +36,13 @@ const vazio = () => ({
   minhas: null,     // listas do meu perfil: favorita, fora, editada e as notas de cada uma
   colecoes: {},     // nome e títulos das listas personalizadas; null quando não existe
   faltaListas: false,
+  convites: {},     // convites para listas, enviados e recebidos
+  duelos: {},       // duelos pendentes e aceitos em que estou
+  faltaConvites: false,
+  oponente: null,   // { chave, fonte } notas do outro lado do duelo aberto
+  soAmbos: false,
+  renomear: null,   // { id, texto } enquanto troco um nome
+  envio: null,      // rascunho de convite ou duelo
   editor: null,     // rascunho da lista que estou criando ou editando
   visita: null,     // { uid, edicoes, minhas } quando estou no perfil de um amigo
   rascunho: { nome: null, amigo: "" },
@@ -385,6 +392,15 @@ function mostrarHome() {
   colunas.append(suas, amigos);
   tela.append(colunas);
 
+  const duelos = duelosCom("aceito");
+  if (duelos.length) {
+    const secao = criar("section", "amigos");
+    const mais = criar("p", "links");
+    mais.append(elo("trailer", "Ver todos", "#duelos"), elo("trailer", "Novo duelo", "#desafiar"));
+    secao.append(criar("h2", "", "Seus duelos"), linksDuelos(duelos.slice(0, 3)), mais);
+    tela.append(secao);
+  }
+
   const melhores = [...comNota].sort((a, b) => b.notaDela - a.notaDela).slice(0, 6);
   if (!melhores.length) return;
   const secao = criar("section", "amigos");
@@ -552,6 +568,36 @@ function mostrarResumo() {
   $("#trilha").replaceChildren(...filmes.map((f) => criar("i", f.status)));
 }
 
+// Formulário que aparece no lugar, para trocar o nome de uma lista ou duelo.
+function formRenomear(id, rotulo, salvar) {
+  const r = estado.renomear;
+  if (r?.id !== id) return null;
+  const form = criar("form", "campo renomear");
+  const campo = criar("input");
+  campo.type = "text";
+  campo.required = true;
+  campo.maxLength = 60;
+  campo.value = r.texto;
+  campo.dataset.chave = "campo-renomear";
+  campo.setAttribute("aria-label", rotulo);
+  campo.oninput = () => { r.texto = campo.value; };
+  const fecharForm = () => { estado.renomear = null; atualizar(); };
+  form.append(campo, criar("button", "botao", "Salvar nome"), acionar("botao secundario", "Cancelar", fecharForm));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const nome = campo.value.trim();
+    if (nome && await salvar(nome)) fecharForm();
+  };
+  return form;
+}
+function abrirRenomear(id, texto) {
+  estado.renomear = { id, texto };
+  atualizar();
+  const campo = $('[data-chave="campo-renomear"]');
+  campo?.focus();
+  campo?.select();
+}
+
 function mostrarLista() {
   const { visita, minhas, faltaListas, usuario } = estado;
   const { id, sub } = rota();
@@ -599,13 +645,26 @@ function mostrarLista() {
       });
       copiar.dataset.chave = "copiar-lista";
       botoes.append(copiar);
-      if (modo === "meu" && lista.dono === usuario.uid) botoes.append(elo("botao secundario", "Editar lista", `#editar/${lista.id}`));
       if (modo === "meu") {
-        botoes.append(acionar("botao secundario", "Tirar do perfil", () => {
+        if (!estado.faltaConvites) {
+          botoes.append(elo("botao secundario", "Convidar amigo", `#convidar/${lista.id}`),
+            elo("botao secundario", "Criar duelo", `#desafiar/${lista.id}`));
+        }
+        const mais = criar("details", "menu mais-opcoes");
+        const opcoes = criar("div", "submenu");
+        if (lista.dono === usuario.uid || (lista.id === PRINCIPAL && estado.admin)) {
+          opcoes.append(acionar("", "Mudar nome", () => abrirRenomear(lista.id, lista.nome)));
+        }
+        if (lista.dono === usuario.uid) opcoes.append(elo("", "Editar títulos", `#editar/${lista.id}`));
+        opcoes.append(acionar("", "Tirar do perfil", () => {
           if (confirm(`Tirar ${lista.nome} do seu perfil? As suas notas ficam guardadas.`)) acoes.guardarLista(lista, true);
         }));
+        mais.append(criar("summary", "", "Mais opções"), opcoes);
+        botoes.append(mais);
       }
     }
+    const trocarNome = formRenomear(lista.id, "Novo nome da lista", (nome) => acoes.renomearLista(lista, nome));
+    if (trocarNome) cabeca.append(trocarNome);
     cabeca.append(botoes);
   }
   mostrarResumo();
@@ -642,6 +701,258 @@ function ajustarTitulo(forcar = false) {
   }
 }
 new ResizeObserver(() => ajustarTitulo()).observe($("#titulo"));
+
+/* ---------- Convites e duelos ---------- */
+
+const amigosTodos = () => [...new Set([...estado.dei, ...estado.recebi])]
+  .sort((a, b) => nomeDe(a).localeCompare(nomeDe(b), "pt-BR"));
+const nomeLista = (id) => montarLista(id, estado).nome;
+const outroLado = (d) => (d.de === estado.usuario.uid ? d.para : d.de);
+const porData = ([, a], [, b]) => (b.criado?.seconds ?? Infinity) - (a.criado?.seconds ?? Infinity);
+const duelosCom = (status) => Object.entries(estado.duelos).filter(([, d]) => d.status === status).sort(porData);
+
+// Tudo que espera uma resposta minha (para) ou de um amigo (de).
+function pendentes(lado) {
+  const meus = ([, c]) => c[lado] === estado.usuario.uid;
+  return [
+    ...Object.entries(estado.convites).filter(meus).sort(porData).map(([id, c]) => ({ ...c, id, tipo: "lista" })),
+    ...duelosCom("pendente").filter(meus).map(([id, c]) => ({ ...c, id, tipo: "duelo" })),
+  ];
+}
+
+function textoConvite(c) {
+  const p = criar("p");
+  p.append(criar("strong", "", nomeDe(c.de)), ...(c.tipo === "lista"
+    ? [" convidou você para a lista ", criar("strong", "", nomeLista(c.lista)), "."]
+    : [" desafiou você para o duelo ", criar("strong", "", c.nome), ` na lista ${nomeLista(c.lista)}. Se aceitar, um vê as notas do outro nessa lista.`]));
+  return p;
+}
+const botoesConvite = (c) => [
+  acionar("botao", "Aceitar", () => acoes.aceitar(c)),
+  acionar("botao secundario", "Recusar", () => acoes.apagarConvite(c, "Convite recusado")),
+];
+
+function mostrarConvites() {
+  const tela = $("#convites");
+  tela.replaceChildren(criar("h1", "", "Convites"));
+  if (estado.faltaConvites) { tela.append(avisoConvites()); return; }
+  const secao = (titulo, itens, nenhum, linha) => {
+    const el = criar("section", "amigos");
+    const ul = criar("ul");
+    ul.append(...itens.map((c) => {
+      const li = criar("li", "amigo pedido");
+      li.append(...linha(c));
+      return li;
+    }));
+    el.append(criar("h2", "", titulo), itens.length ? ul : criar("p", "nenhum", nenhum));
+    return el;
+  };
+  const quem = (conteudo) => { const el = criar("div", "quem"); el.append(...conteudo); return el; };
+  const botoes = (lista) => { const el = criar("div", "acoes-pedido"); el.append(...lista); return el; };
+  tela.append(
+    secao("Esperando a sua resposta", pendentes("para"), "Nenhum convite no momento.", (c) =>
+      [avatar(estado.perfis[c.de]), quem([textoConvite(c)]), botoes(botoesConvite(c))]),
+    secao("Enviados por você", pendentes("de"), "Nenhum convite esperando resposta.", (c) =>
+      [avatar(estado.perfis[c.para]),
+        quem([criar("strong", "", nomeDe(c.para)), criar("p", "", c.tipo === "lista" ? `Lista ${nomeLista(c.lista)}` : `Duelo ${c.nome}, na lista ${nomeLista(c.lista)}`)]),
+        botoes([acionar("botao secundario", "Cancelar convite", () => acoes.apagarConvite(c, "Convite cancelado"))])]));
+}
+
+const avisoConvites = () => criar("p", "nenhum", estado.admin
+  ? "Falta publicar as regras novas no Firebase. Até lá, não dá para enviar convites nem criar duelos."
+  : "Convites e duelos ainda estão sendo ativados. Volte daqui a pouco.");
+
+// A mesma tela envia convite para lista e chama para duelo; o endereço já pode trazer lista e amigo.
+function mostrarEnvio() {
+  const tela = $("#envio");
+  const { nome: pagina, id, sub } = rota();
+  const duelo = pagina === "desafiar";
+  const titulo = duelo ? "Novo duelo" : "Convidar para uma lista";
+  document.title = titulo;
+  tela.replaceChildren(criar("h1", "", titulo));
+  if (estado.faltaConvites) { tela.append(avisoConvites()); return; }
+  const amigos = amigosTodos();
+  if (!amigos.length) {
+    tela.append(criar("p", "nenhum", "Você ainda não tem amigos aqui. Adicione alguém primeiro."), elo("botao", "Adicionar amigos", "#adicionar"));
+    return;
+  }
+  const chave = location.hash;
+  if (estado.envio?.chave !== chave) estado.envio = { chave, lista: id, amigo: sub, nome: "" };
+  const r = estado.envio;
+  const listas = listasDe(estado).filter((l) => !l.situacao);
+  if (!listas.some((l) => l.id === r.lista)) r.lista = listas[0]?.id;
+  if (!amigos.includes(r.amigo)) r.amigo = amigos[0];
+
+  const form = criar("form", "editor");
+  const escolher = (texto, campo, opcoes) => {
+    const rotulo = criar("label", "rotulo", texto);
+    const select = criar("select");
+    select.dataset.chave = `envio-${campo}`;
+    select.append(...opcoes.map(([valor, nome]) => new Option(nome, valor, false, valor === r[campo])));
+    select.onchange = () => { r[campo] = select.value; };
+    rotulo.append(select);
+    return rotulo;
+  };
+  form.append(criar("p", "nenhum", duelo
+    ? "Vocês dão notas para os mesmos títulos e o site compara lado a lado. O duelo começa quando a pessoa aceitar; aí um vê as notas do outro nessa lista."
+    : "A pessoa recebe um aviso aqui no site. A lista só entra no perfil dela se ela aceitar."));
+  if (duelo) {
+    const rotulo = criar("label", "rotulo", "Nome do duelo");
+    const campo = criar("input");
+    campo.type = "text";
+    campo.required = true;
+    campo.maxLength = 60;
+    campo.value = r.nome;
+    campo.placeholder = "Ex.: Quem tem o melhor gosto?";
+    campo.dataset.chave = "envio-nome";
+    campo.oninput = () => { r.nome = campo.value; };
+    rotulo.append(campo);
+    form.append(rotulo);
+  }
+  form.append(escolher("Amigo", "amigo", amigos.map((uid) => [uid, nomeDe(uid)])),
+    escolher("Lista", "lista", listas.map((l) => [l.id, l.nome])));
+  const enviar = criar("button", "botao", duelo ? "Desafiar" : "Enviar convite");
+  const botoes = criar("div", "acoes-foto");
+  botoes.append(enviar, elo("botao secundario", "Ver convites enviados", "#convites"));
+  form.append(botoes);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (duelo && !r.nome.trim()) { avisar("Dê um nome para o duelo."); return; }
+    enviar.disabled = true;
+    const foi = await (duelo ? acoes.desafiar(r.lista, r.amigo, r.nome.trim()) : acoes.convidar(r.lista, r.amigo));
+    enviar.disabled = false;
+    if (foi) { estado.envio = null; location.hash = "#convites"; }
+  };
+  tela.append(form);
+}
+
+function linksDuelos(duelos) {
+  const ul = criar("ul");
+  ul.append(...duelos.map(([id, d]) => {
+    const li = criar("li");
+    const a = elo("lista-link duelo-link", undefined, `#duelo/${id}`);
+    const texto = criar("span", "quem");
+    texto.append(criar("strong", "", d.nome), criar("small", "", `Você e ${nomeDe(outroLado(d))} · ${nomeLista(d.lista)}`));
+    a.append(avatar(estado.perfis[outroLado(d)]), texto);
+    li.append(a);
+    return li;
+  }));
+  return ul;
+}
+
+function mostrarDuelos() {
+  const tela = $("#duelos");
+  const topo = criar("div", "topo-pagina");
+  topo.append(criar("h1", "", "Duelos"));
+  tela.replaceChildren(topo);
+  if (estado.faltaConvites) { tela.append(avisoConvites()); return; }
+  topo.append(elo("botao", "+ Novo duelo", "#desafiar"));
+  const secao = criar("section", "amigos");
+  const ativos = duelosCom("aceito");
+  secao.append(criar("h2", "", "Em andamento"), ativos.length ? linksDuelos(ativos)
+    : criar("p", "nenhum", "Nenhum duelo ainda. Desafie um amigo e compare as notas de vocês."));
+  tela.append(secao);
+  const esperando = pendentes("para").concat(pendentes("de")).filter((c) => c.tipo === "duelo").length;
+  if (esperando) tela.append(elo("trailer", `Ver duelos esperando resposta (${esperando})`, "#convites"));
+}
+
+function mostrarDuelo() {
+  const tela = $("#duelo");
+  const { id } = rota();
+  const d = estado.duelos[id];
+  tela.replaceChildren(elo("trailer", "← Duelos", "#duelos"));
+  if (!d) { tela.append(criar("h1", "", "Duelo não encontrado"), criar("p", "nenhum", "Ele pode ter sido encerrado.")); return; }
+  document.title = d.nome;
+  tela.append(criar("h1", "", d.nome));
+  const outro = outroLado(d);
+  const nomeOutro = nomeDe(outro);
+  if (d.status !== "aceito") {
+    tela.append(criar("p", "nenhum", "Este duelo ainda espera uma resposta."), elo("botao", "Ver convites", "#convites"));
+    return;
+  }
+  const lista = criar("p", "nenhum", "Lista: ");
+  lista.append(elo("trailer", nomeLista(d.lista), `#lista/${d.lista}`));
+  tela.append(lista);
+  const botoes = criar("div", "acoes-foto");
+  botoes.append(elo("botao", "Dar minhas notas", `#lista/${d.lista}`));
+  if (d.de === estado.usuario.uid) botoes.append(acionar("botao secundario", "Mudar nome", () => abrirRenomear(id, d.nome)));
+  botoes.append(acionar("botao secundario", "Encerrar duelo", async () => {
+    if (!confirm(`Encerrar ${d.nome}? Ele some para vocês dois. As notas continuam nas listas de cada um.`)) return;
+    if (await acoes.encerrarDuelo(id, d)) location.hash = "#duelos";
+  }));
+  tela.append(botoes);
+  const form = formRenomear(id, "Novo nome do duelo", (nome) => acoes.renomearDuelo(id, nome));
+  if (form) tela.append(form);
+
+  const meus = montarLista(d.lista, estado);
+  if (estado.oponente?.id !== id || !estado.oponente.fonte || meus.situacao) {
+    tela.append(criar("p", "nenhum", estado.oponente?.erro ? "Não foi possível carregar as notas do duelo. Recarregue a página." : "Carregando…"));
+    return;
+  }
+  const deles = montarLista(d.lista, estado.oponente.fonte);
+  const pares = meus.itens.map((f, n) => ({ f, eu: f.notaDela, outro: deles.itens[n].notaDela, statusOutro: deles.itens[n].status }));
+  const ambos = pares.filter((p) => p.eu != null && p.outro != null);
+  const media = (campo) => {
+    const notas = pares.map((p) => p[campo]).filter((n) => n != null);
+    return [notas.length, notas.length ? (notas.reduce((a, b) => a + b, 0) / notas.length)
+      .toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "–"];
+  };
+  const placar = criar("div", "placar");
+  for (const [campo, uid, nome] of [["eu", estado.usuario.uid, "Você"], ["outro", outro, nomeOutro]]) {
+    const [quantas, valor] = media(campo);
+    const lado = criar("div", `lado ${campo}`);
+    lado.append(avatar(estado.perfis[uid] ?? { nome }), criar("strong", "nome-lado", nome), criar("strong", "media", valor),
+      criar("small", "", `média de ${quantas} ${quantas === 1 ? "nota" : "notas"}`));
+    placar.append(lado);
+  }
+  tela.append(placar);
+  if (ambos.length) {
+    const iguais = ambos.filter((p) => p.eu === p.outro).length;
+    const maior = ambos.reduce((a, b) => (Math.abs(b.eu - b.outro) > Math.abs(a.eu - a.outro) ? b : a));
+    tela.append(criar("p", "veredito", `Vocês dois deram nota para ${ambos.length} ${ambos.length === 1 ? "título" : "títulos"} e concordaram em ${iguais}.${
+      maior.eu === maior.outro ? "" : ` A maior diferença é em ${maior.f.filme}: ${formatar(maior.eu)} a ${formatar(maior.outro)}.`}`));
+  } else {
+    tela.append(criar("p", "veredito", "Ainda não há um título com nota dos dois."));
+  }
+
+  const rotulo = criar("label", "so-ambos");
+  const caixa = criar("input");
+  caixa.type = "checkbox";
+  caixa.checked = estado.soAmbos;
+  caixa.dataset.chave = "so-ambos";
+  caixa.onchange = () => { estado.soAmbos = caixa.checked; atualizar(); };
+  rotulo.append(caixa, "Mostrar só os que têm nota dos dois");
+  tela.append(rotulo);
+
+  const tabela = criar("table", "comparacao");
+  const cabecalho = criar("tr");
+  for (const texto of ["Título", "Você", nomeOutro]) {
+    const th = criar("th", "", texto);
+    th.scope = "col";
+    cabecalho.append(th);
+  }
+  const thead = criar("thead");
+  thead.append(cabecalho);
+  const tbody = criar("tbody");
+  const nota = (valor, status, outroValor) => {
+    const td = criar("td", valor != null && outroValor != null && valor > outroValor ? "maior" : "");
+    if (valor == null) { td.append(criar("span", "sem-nota", status === "visto" ? "Sem nota" : ROTULOS[status])); return td; }
+    const estrelas = criar("span", "estrelas");
+    estrelas.style.setProperty("--pct", `${valor * 20}%`);
+    estrelas.setAttribute("aria-hidden", "true");
+    td.append(criar("strong", "", formatar(valor)), estrelas);
+    return td;
+  };
+  for (const p of estado.soAmbos ? ambos : pares) {
+    const tr = criar("tr");
+    const th = criar("th", "", p.f.filme);
+    th.scope = "row";
+    tr.append(th, nota(p.eu, p.f.status, p.outro), nota(p.outro, p.statusOutro, p.eu));
+    tbody.append(tr);
+  }
+  tabela.append(thead, tbody);
+  if (tbody.children.length) tela.append(tabela);
+}
 
 /* ---------- Perfil ---------- */
 
@@ -849,35 +1160,41 @@ function mostrarAmigos() {
   adicionar.href = "#adicionar";
   topo.append(criar("h1", "", "Lista de amigos"), adicionar);
 
-  const visitar = criar("section", "amigos");
-  visitar.append(criar("h2", "", "Quem você pode visitar"));
-  if (estado.recebi.length) {
+  const secao = criar("section", "amigos");
+  const amigos = amigosTodos();
+  if (amigos.length) {
     const ul = criar("ul");
-    ul.append(...estado.recebi.map(linhaVisita));
-    visitar.append(ul);
-  } else {
-    visitar.append(criar("p", "nenhum",
-      "Ninguém adicionou você ainda. Envie o seu link de amigo, que está em Adicionar amigos."));
-  }
-
-  const permitidos = criar("section", "amigos");
-  permitidos.append(criar("h2", "", "Quem pode ver as suas listas"));
-  if (estado.dei.length) {
-    const ul = criar("ul");
-    ul.append(...estado.dei.map((uid) => {
-      const botao = criar("button", "botao secundario", "Remover");
-      botao.type = "button";
-      botao.setAttribute("aria-label", `Remover ${nomeDe(uid)}`);
-      botao.onclick = () => {
-        if (confirm(`${nomeDe(uid)} não poderá mais ver as suas listas. Remover?`)) acoes.removerAmigo(uid);
-      };
-      return linhaAmigo(uid, botao);
+    ul.append(...amigos.map((uid) => {
+      const nome = nomeDe(uid);
+      const dei = estado.dei.includes(uid);
+      const recebi = estado.recebi.includes(uid);
+      const li = criar("li", "amigo pedido");
+      const quem = criar("div", "quem");
+      quem.append(criar("strong", "", nome), criar("p", "", dei && recebi ? "Um pode ver as listas do outro"
+        : dei ? "Pode ver as suas listas" : "Você pode ver as listas desta pessoa"));
+      const botoes = criar("div", "acoes-pedido");
+      const por = encodeURIComponent(uid);
+      if (recebi) botoes.append(elo("botao", "Visitar", `#amigo/${por}`));
+      if (!estado.faltaConvites) {
+        botoes.append(elo("botao secundario", "Convidar", `#convidar/-/${por}`),
+          elo("botao secundario", "Duelo", `#desafiar/-/${por}`));
+      }
+      if (!dei) {
+        botoes.append(acionar("botao secundario", "Adicionar", () => acoes.adicionarUid(uid)));
+      } else {
+        botoes.append(acionar("botao secundario", "Remover", () => {
+          if (confirm(`${nome} não poderá mais ver as suas listas. Remover?`)) acoes.removerAmigo(uid);
+        }));
+      }
+      for (const b of botoes.children) b.setAttribute("aria-label", `${b.textContent}: ${nome}`);
+      li.append(avatar(estado.perfis[uid]), quem, botoes);
+      return li;
     }));
-    permitidos.append(ul);
+    secao.append(ul);
   } else {
-    permitidos.append(criar("p", "nenhum", "Você ainda não adicionou ninguém."));
+    secao.append(criar("p", "nenhum", "Nenhum amigo ainda. Adicione alguém ou envie o seu link de amigo."));
   }
-  $("#amigos").replaceChildren(topo, visitar, permitidos);
+  $("#amigos").replaceChildren(topo, secao);
 }
 
 function botaoAcesso(uid, status, rotulo, classe = "botao") {
@@ -895,6 +1212,41 @@ function botaoAcesso(uid, status, rotulo, classe = "botao") {
 const pedidos = (status) => Object.entries(estado.acessos).filter(([, a]) => a.status === status)
   .sort(([, a], [, b]) => (a.pedido?.seconds ?? Infinity) - (b.pedido?.seconds ?? Infinity));
 
+// Avisos no topo: pedidos de acesso (administrador) e convites de amigos, em qualquer página.
+function mostrarChegada() {
+  const acessos = estado.admin ? pedidos("pendente") : [];
+  const convites = pendentes("para");
+  const total = acessos.length + convites.length;
+  if (total) document.title = `(${total}) ${document.title}`;
+  for (const [id, n] of [["quantos-convites", convites.length], ["quantos-comunidade", convites.length]]) {
+    $(`#${id}`).hidden = !n;
+    $(`#${id}`).textContent = n;
+    $(`#${id}`).setAttribute("aria-label", `${n} esperando`);
+  }
+  const faixa = (texto, botoes, quantos, pagina, um, varios) => {
+    const caixa = criar("div", "largura");
+    const link = quantos > 1 ? `Ver ${quantos} ${varios}` : `Ver ${um}`;
+    caixa.append(texto, ...botoes);
+    if (quantos > 1) caixa.append(elo("trailer", link, pagina));
+    // No celular a faixa fica baixa: um botão só, que leva à página onde se responde.
+    caixa.append(elo("botao ver-pedido", link, pagina));
+    return caixa;
+  };
+  const faixas = [];
+  if (acessos.length && rota().nome !== "aprovacoes") {
+    const [uid, { nome, email }] = acessos[0];
+    const texto = criar("p");
+    texto.append(criar("strong", "", nome), ` (${email}) quer entrar no site. Aprovar?`);
+    faixas.push(faixa(texto, [botaoAcesso(uid, "aprovado", "Aprovar"), botaoAcesso(uid, "recusado", "Recusar", "botao secundario")],
+      acessos.length, "#aprovacoes", "pedido", "pedidos"));
+  }
+  if (convites.length && rota().nome !== "convites") {
+    faixas.push(faixa(textoConvite(convites[0]), botoesConvite(convites[0]), convites.length, "#convites", "convite", "convites"));
+  }
+  $("#chegada").hidden = !faixas.length;
+  $("#chegada").replaceChildren(...faixas);
+}
+
 function mostrarAprovacoes() {
   const { admin, acessos, faltaRegra } = estado;
   const esperando = admin ? pedidos("pendente") : [];
@@ -902,31 +1254,6 @@ function mostrarAprovacoes() {
   $("#quantos").hidden = !esperando.length;
   $("#quantos").textContent = esperando.length;
   $("#quantos").setAttribute("aria-label", `${esperando.length} esperando`);
-  if (esperando.length) document.title = `(${esperando.length}) ${document.title}`;
-
-  // O aviso acompanha o administrador em qualquer página, menos na de aprovações.
-  const aviso = $("#chegada");
-  aviso.hidden = !esperando.length || rota().nome === "aprovacoes";
-  aviso.replaceChildren();
-  if (!aviso.hidden) {
-    const [uid, { nome, email }] = esperando[0];
-    const caixa = criar("div", "largura");
-    const texto = criar("p");
-    texto.append(criar("strong", "", nome), ` (${email}) quer entrar no site. Aprovar?`);
-    caixa.append(texto, botaoAcesso(uid, "aprovado", "Aprovar"),
-      botaoAcesso(uid, "recusado", "Recusar", "botao secundario"));
-    if (esperando.length > 1) {
-      const todos = criar("a", "trailer", `Ver os ${esperando.length} pedidos`);
-      todos.href = "#aprovacoes";
-      caixa.append(todos);
-    }
-    // No celular a faixa fica baixa: um botão só, que leva à página onde se aprova ou recusa.
-    const ver = criar("a", "botao ver-pedido", esperando.length > 1 ? `Ver ${esperando.length} pedidos` : "Ver pedido");
-    ver.href = "#aprovacoes";
-    caixa.append(ver);
-    aviso.append(caixa);
-  }
-
   const tela = $("#aprovacoes");
   tela.replaceChildren();
   if (!admin) return;
@@ -1006,12 +1333,16 @@ const TELAS = {
   editor: ["Criar lista", mostrarEditor], perfil: ["Perfil", mostrarPerfil],
   adicionar: ["Adicionar amigos", mostrarAdicionar], amigos: ["Lista de amigos", mostrarAmigos],
   amigo: ["Amigo", mostrarAmigo], aprovacoes: ["Aprovações", () => {}],
+  convites: ["Convites", mostrarConvites], envio: ["Convidar", mostrarEnvio],
+  duelos: ["Duelos", mostrarDuelos], duelo: ["Duelo", mostrarDuelo],
 };
-const MENU = { listas: "listas", lista: "listas", editor: "listas", adicionar: "comunidade", amigos: "comunidade", amigo: "comunidade" };
+const MENU = { listas: "listas", lista: "listas", editor: "listas", adicionar: "comunidade", amigos: "comunidade", amigo: "comunidade",
+  convites: "comunidade", envio: "comunidade", duelos: "comunidade", duelo: "comunidade" };
 
 function telaAtual() {
   const { nome, sub } = rota();
   if (nome === "amigo") return !estado.visita ? "amigos" : sub ? "lista" : "amigo";
+  if (nome === "convidar" || nome === "desafiar") return "envio";
   if (nome === "nova" || nome === "editar") return "editor";
   if (nome === "aprovacoes" && !estado.admin) return "home";
   return Object.hasOwn(TELAS, nome) ? nome : "home";
@@ -1046,6 +1377,7 @@ function atualizar() {
   if (tela !== "lista") $("#itens").replaceChildren();
   TELAS[tela][1]();
   mostrarAprovacoes();
+  mostrarChegada();
   if (foco) $(`[data-chave="${foco}"]`)?.focus({ preventScroll: true });
 }
 
@@ -1055,7 +1387,7 @@ function fechar() {
   filmes = [];
   larguraTitulo = 0;
   for (const id of ["titulo", "resumo", "trilha", "agora", "itens", "rodape", "cabeca", "home", "listas", "editor", "perfil",
-    "adicionar", "amigos", "amigo", "aprovacoes", "chegada", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
+    "adicionar", "amigos", "amigo", "aprovacoes", "convites", "envio", "duelos", "duelo", "chegada", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
   mostrarTela();
 }
 
@@ -1079,6 +1411,8 @@ document.addEventListener("keydown", (e) => {
 addEventListener("hashchange", () => {
   acoes.visitar?.(visitaNoEndereco());
   acoes.acompanhar?.();
+  acoes.abrirDuelo?.();
+  estado.renomear = null;
   atualizar();
   scrollTo(0, 0);
 });
@@ -1195,6 +1529,7 @@ async function iniciar() {
       if (meu.faltaListas) return;
       const { nome, id } = rota();
       const ids = [...Object.keys(meu.minhas ?? {}), ...Object.keys(meu.visita?.minhas ?? {}),
+        ...[...Object.values(meu.convites), ...Object.values(meu.duelos)].map((c) => c.lista),
         ...(["lista", "editar"].includes(nome) ? [id] : [])];
       for (const lista of ids) {
         if (lista === PRINCIPAL || seguidas.has(lista)) continue;
@@ -1229,6 +1564,57 @@ async function iniciar() {
       if (!salvou || !atual()) return;
       meu.editor = null;
       location.hash = `#lista/${ref.id}`;
+    }
+
+    async function renomearLista(l, nome) {
+      return gravar(fs.updateDoc(...(l.id === PRINCIPAL
+        ? [fs.doc(db, "conteudo", "maratona"), { titulo: nome }]
+        : [fs.doc(db, "colecoes", l.id), { nome, editada: fs.serverTimestamp() }])),
+      `A lista agora se chama ${nome}`, "Não foi possível mudar o nome.");
+    }
+
+    const convidar = (lista, para) => gravar((async () => {
+      const id = `${usuario.uid}_${para}_${lista}`;
+      if (meu.convites[id]) throw new Aviso(`${nomeDe(para)} já tem um convite seu para esta lista.`);
+      await fs.setDoc(fs.doc(db, "convites", id), { de: usuario.uid, para, lista, criado: fs.serverTimestamp() });
+    })(), `Convite enviado para ${nomeDe(para)}`, "Não foi possível enviar o convite.");
+
+    const desafiar = (lista, para, nome) => gravar((async () => {
+      const id = `${[usuario.uid, para].sort().join("_")}_${lista}`;
+      if (meu.duelos[id]) throw new Aviso(`Você e ${nomeDe(para)} já têm um duelo nesta lista: ${meu.duelos[id].nome}.`);
+      await fs.setDoc(fs.doc(db, "duelos", id),
+        { de: usuario.uid, para, lista, nome, status: "pendente", criado: fs.serverTimestamp() });
+    })(), `Desafio enviado para ${nomeDe(para)}`, "Não foi possível criar o duelo.");
+
+    // Aceitar também coloca a lista no meu perfil, para eu poder dar as notas.
+    async function aceitar(c) {
+      const lote = fs.writeBatch(db);
+      if (c.tipo === "lista") lote.delete(fs.doc(db, "convites", c.id));
+      else lote.update(fs.doc(db, "duelos", c.id), { status: "aceito" });
+      lote.set(minhaRef(c.lista), { fora: false, editada: fs.serverTimestamp() }, { merge: true });
+      const foi = await gravar(lote.commit(), c.tipo === "lista" ? "Lista adicionada ao seu perfil" : "Duelo aceito",
+        "Não foi possível aceitar.");
+      if (foi && atual()) location.hash = c.tipo === "lista" ? `#lista/${c.lista}` : `#duelo/${c.id}`;
+    }
+
+    // Só com o duelo aceito o Firebase entrega as notas do outro lado, e só daquela lista.
+    let pararDuelo = () => {};
+    function abrirDuelo() {
+      const { nome, id } = rota();
+      const d = nome === "duelo" ? meu.duelos[id] : null;
+      const chave = d?.status === "aceito" ? id : null;
+      if (chave === (meu.oponente?.id ?? null)) return;
+      pararDuelo();
+      pararDuelo = () => {};
+      meu.oponente = null;
+      if (!chave) return;
+      const oponente = meu.oponente = { id: chave, fonte: null };
+      const outro = d.de === usuario.uid ? d.para : d.de;
+      const usar = (fonte) => { if (atual() && meu.oponente === oponente) { oponente.fonte = fonte; atualizar(); } };
+      const erro = () => { oponente.erro = true; if (atual()) atualizar(); };
+      pararDuelo = d.lista === PRINCIPAL
+        ? fs.onSnapshot(fs.collection(db, "listas", outro, "filmes"), (docs) => usar({ edicoes: porId(docs) }), erro)
+        : fs.onSnapshot(fs.doc(db, "listas", outro, "minhas", d.lista), (doc) => usar({ minhas: { [d.lista]: doc.data() } }), erro);
     }
 
     let pararVisita = () => {};
@@ -1292,6 +1678,17 @@ async function iniciar() {
       salvarFilme,
       salvarLista,
       acompanhar,
+      renomearLista,
+      convidar,
+      desafiar,
+      aceitar,
+      abrirDuelo,
+      apagarConvite: (c, ok) => gravar(fs.deleteDoc(fs.doc(db, c.tipo === "lista" ? "convites" : "duelos", c.id)),
+        ok, "Não foi possível apagar o convite."),
+      renomearDuelo: (id, nome) => gravar(fs.updateDoc(fs.doc(db, "duelos", id), { nome }),
+        `O duelo agora se chama ${nome}`, "Não foi possível mudar o nome."),
+      encerrarDuelo: (id, d) => gravar(fs.deleteDoc(fs.doc(db, "duelos", id)),
+        `${d.nome} encerrado`, "Não foi possível encerrar o duelo."),
       favoritar: (l, favorita) => gravar(mudarMinha(l.id, { favorita }),
         favorita ? `${l.nome} agora é favorita` : `${l.nome} saiu das favoritas`, "Não foi possível mudar a favorita."),
       guardarLista: (l, fora) => gravar(mudarMinha(l.id, fora ? { fora } : { fora, editada: fs.serverTimestamp() }),
@@ -1357,6 +1754,19 @@ async function iniciar() {
           else atualizar();
         }, () => {})),
     );
+    // Convites e duelos vêm em duas buscas: os que enviei e os que recebi.
+    for (const tipo of ["convites", "duelos"]) {
+      const partes = { de: {}, para: {} };
+      for (const lado of ["de", "para"]) {
+        assinaturas.push(fs.onSnapshot(fs.query(fs.collection(db, tipo), fs.where(lado, "==", usuario.uid)), (docs) => {
+          partes[lado] = porId(docs);
+          meu[tipo] = { ...partes.de, ...partes.para };
+          acompanhar();
+          abrirDuelo();
+          atualizar();
+        }, () => { if (atual()) { meu.faltaConvites = true; atualizar(); } }));
+      }
+    }
     for (const parte of ["posteres-1", "posteres-2"]) {
       extra(fs.getDoc(fs.doc(db, "conteudo", parte)), (d) => {
         if (d.exists()) Object.assign(meu.posteres, d.data().imagens);
@@ -1374,7 +1784,7 @@ async function iniciar() {
     });
     garantirPerfil().catch(() => {});
     visitar(visitaNoEndereco());
-    return () => { parar(); pararVisita(); };
+    return () => { parar(); pararVisita(); pararDuelo(); };
   }
 
   // Decide se a conta entra, espera a aprovação ou fica de fora. Quem manda é a regra do Firestore.
