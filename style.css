@@ -58,6 +58,28 @@ h1 {
 }
 .escala .estrelas { font-size: 2rem; }
 
+.acesso { margin-top: 1.25rem; }
+.acesso button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--fundo);
+  background: var(--texto);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#aviso {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 1rem 0 0;
+  padding: 0.5rem 0;
+  background: var(--fundo);
+}
+#aviso:empty { display: none; }
+
 .filtros {
   display: flex;
   flex-wrap: wrap;
@@ -116,6 +138,25 @@ h3 { margin: 0; font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
 .barra i { width: 0.875rem; height: 0.375rem; background: var(--vazio); border-radius: 1px; }
 .barra i.cheio { background: var(--texto); }
 
+.editor { display: grid; gap: 0.25rem; }
+.editor select { width: 100%; min-height: 2.5rem; margin: 0; }
+.notas { display: flex; }
+.notas button {
+  flex: 1;
+  min-width: 2.5rem;
+  min-height: 2.75rem;
+  padding: 0;
+  font-size: 1.75rem;
+  line-height: 1;
+  color: var(--vazio);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.notas .acesa { color: var(--estrela); }
+.editando .filme { grid-template-columns: 2rem 1fr 5.5rem 6rem 13rem; }
+
 footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
 
 @media (max-width: 44rem) {
@@ -126,4 +167,6 @@ footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
   .nota { grid-column: 2; grid-row: 3; }
   .status { grid-column: 3; grid-row: 3; align-self: end; text-align: right; }
   .status .estrelas { margin-left: auto; }
+  .editando .filme { grid-template-columns: 1.75rem 1fr auto; }
+  .editando .status { grid-column: 2 / -1; grid-row: 4; align-self: auto; }
 }

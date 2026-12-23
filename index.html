@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex">
   <title>Maratona MCU</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=2a357011">
-  <script src="site.js?v=77990bc3" defer></script>
+  <link rel="stylesheet" href="style.css?v=3088cb99">
+  <script type="module" src="site.js?v=062fa56d"></script>
 </head>
 <body>
   <header>
@@ -17,7 +17,12 @@
     <p id="agora" hidden></p>
     <p class="escala"><span class="estrelas" style="--pct: 100%" aria-hidden="true">★★★★★</span>
       Notas dela: de 1 a 5 estrelas</p>
+    <div class="acesso">
+      <button type="button" id="entrar" hidden>Entrar para editar</button>
+      <button type="button" id="sair" hidden>Sair da edição</button>
+    </div>
   </header>
+  <p id="aviso" role="status"></p>
 
   <div class="filtros">
     <fieldset>
