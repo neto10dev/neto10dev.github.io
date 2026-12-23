@@ -358,38 +358,116 @@ function linhaAmigo(uid, acao) {
   return li;
 }
 
-function secaoAmigos() {
-  const secao = criar("section", "amigos");
-  secao.id = "amigos";
-  secao.append(criar("h2", "", "Amigos"), criar("h3", "", "Quem pode ver a sua lista"),
-    criar("p", "nenhum", "Adicione pelo ID de amigo. A pessoa passa a ver os seus filmes e notas, sem poder mudar nada."));
-  const dei = criar("ul");
-  dei.append(...estado.dei.map((uid) => {
-    const botao = criar("button", "botao secundario", "Remover");
-    botao.type = "button";
-    botao.setAttribute("aria-label", `Remover ${nomeDe(uid)}`);
-    botao.onclick = () => {
-      if (confirm(`${nomeDe(uid)} não poderá mais ver a sua lista. Remover?`)) acoes.removerAmigo(uid);
-    };
-    return linhaAmigo(uid, botao);
-  }));
-  secao.append(dei, formulario("amigo", "Adicionar amigo", "Nome (ID) da pessoa", estado.rascunho.amigo,
-    (texto) => acoes.adicionarAmigo(texto)));
+function lerLink(uid) {
+  const cartao = criar("section", "convite");
+  const quem = estado.perfis[uid];
+  if (!quem) {
+    cartao.append(criar("p", "", "Este link de amigo não é válido. Peça um link novo para a pessoa."));
+  } else if (uid === estado.usuario.uid) {
+    cartao.append(criar("p", "", "Este é o seu próprio link. Envie para a pessoa que você quer que adicione você."));
+  } else {
+    const texto = criar("div", "quem");
+    const jaTem = estado.dei.includes(uid);
+    texto.append(criar("h2", "", jaTem ? `${quem.nome} já é seu amigo` : `Adicionar ${quem.nome}?`),
+      criar("p", "", jaTem ? "Essa pessoa já pode ver a sua lista." : "Essa pessoa vai poder ver os seus filmes e notas, sem mudar nada."));
+    if (!jaTem) {
+      const botao = criar("button", "botao", `Adicionar ${quem.nome}`);
+      botao.type = "button";
+      botao.onclick = () => acoes.adicionarUid(uid);
+      texto.append(botao);
+    }
+    cartao.append(avatar(quem, "grande"), texto);
+  }
+  return cartao;
+}
 
-  secao.append(criar("h3", "", "Listas que você pode visitar"));
+function meuLink() {
+  return `${location.origin}${location.pathname}#adicionar/${encodeURIComponent(estado.usuario.uid)}`;
+}
+
+function mostrarAdicionar() {
+  const tela = $("#adicionar");
+  tela.replaceChildren(criar("h1", "", "Adicionar amigos"));
+  const { nome, id } = rota();
+  if (nome === "adicionar" && id) tela.append(lerLink(id));
+
+  const porNome = criar("section", "amigos");
+  porNome.append(criar("h2", "", "Pelo ID de amigo"),
+    criar("p", "nenhum", "Quem você adiciona passa a ver os seus filmes e notas, sem poder mudar nada."),
+    formulario("amigo", "Adicionar amigo", "Nome (ID) da pessoa", estado.rascunho.amigo,
+      (texto) => acoes.adicionarAmigo(texto)));
+
+  const porLink = criar("section", "amigos");
+  const campo = criar("div", "campo");
+  const link = criar("input");
+  link.type = "text";
+  link.readOnly = true;
+  link.value = meuLink();
+  link.dataset.chave = "campo-link";
+  link.setAttribute("aria-label", "Seu link de amigo");
+  link.onfocus = () => link.select();
+  const copiar = criar("button", "botao", "Copiar link");
+  copiar.type = "button";
+  copiar.dataset.chave = "copiar-link";
+  copiar.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(link.value);
+      avisar("Link copiado", true);
+    } catch {
+      link.focus();
+      avisar("Não foi possível copiar sozinho. O link está selecionado: copie manualmente.");
+    }
+  };
+  campo.append(link, copiar);
+  porLink.append(criar("h2", "", "Seu link de amigo"),
+    criar("p", "nenhum", "Envie para alguém adicionar você. Quando a pessoa aceitar, você poderá visitar a lista dela."),
+    campo, criar("p", "nenhum", `Seu ID de amigo: ${meuPerfil().nome}`));
+
+  const lista = criar("a", "trailer", "Ver lista de amigos");
+  lista.href = "#amigos";
+  tela.append(porNome, porLink, lista);
+}
+
+function mostrarAmigos() {
+  const topo = criar("div", "topo-pagina");
+  const adicionar = criar("a", "botao", "+ Adicionar amigos");
+  adicionar.href = "#adicionar";
+  topo.append(criar("h1", "", "Lista de amigos"), adicionar);
+
+  const visitar = criar("section", "amigos");
+  visitar.append(criar("h2", "", "Listas que você pode visitar"));
   if (estado.recebi.length) {
-    const recebi = criar("ul");
-    recebi.append(...estado.recebi.map((uid) => {
+    const ul = criar("ul");
+    ul.append(...estado.recebi.map((uid) => {
       const link = criar("a", "botao", "Visitar");
       link.href = `#amigo/${encodeURIComponent(uid)}`;
       link.setAttribute("aria-label", `Visitar a lista de ${nomeDe(uid)}`);
       return linhaAmigo(uid, link);
     }));
-    secao.append(recebi);
+    visitar.append(ul);
   } else {
-    secao.append(criar("p", "nenhum", `Ninguém adicionou você ainda. Passe o seu ID de amigo: ${meuPerfil().nome}`));
+    visitar.append(criar("p", "nenhum",
+      "Ninguém adicionou você ainda. Envie o seu link de amigo, que está em Adicionar amigos."));
   }
-  return secao;
+
+  const permitidos = criar("section", "amigos");
+  permitidos.append(criar("h2", "", "Quem pode ver a sua lista"));
+  if (estado.dei.length) {
+    const ul = criar("ul");
+    ul.append(...estado.dei.map((uid) => {
+      const botao = criar("button", "botao secundario", "Remover");
+      botao.type = "button";
+      botao.setAttribute("aria-label", `Remover ${nomeDe(uid)}`);
+      botao.onclick = () => {
+        if (confirm(`${nomeDe(uid)} não poderá mais ver a sua lista. Remover?`)) acoes.removerAmigo(uid);
+      };
+      return linhaAmigo(uid, botao);
+    }));
+    permitidos.append(ul);
+  } else {
+    permitidos.append(criar("p", "nenhum", "Você ainda não adicionou ninguém."));
+  }
+  $("#amigos").replaceChildren(topo, visitar, permitidos);
 }
 
 const nomeDe = (uid) => estado.perfis[uid]?.nome ?? "Amigo";
@@ -402,7 +480,7 @@ function meuPerfil() {
 
 function mostrarPerfil() {
   const tela = $("#perfil");
-  tela.replaceChildren(cartaoPerfil(estado.usuario.uid, meuPerfil(), true), secaoAmigos());
+  tela.replaceChildren(cartaoPerfil(estado.usuario.uid, meuPerfil(), true));
   if (!estado.admin) return;
   const outros = Object.entries(estado.perfis).filter(([uid]) => uid !== estado.usuario.uid);
   tela.append(criar("h2", "", "Outros perfis"));
@@ -412,10 +490,13 @@ function mostrarPerfil() {
 
 /* ---------- Telas ---------- */
 
-function visitaNoEndereco() {
-  const [, uid] = location.hash.match(/^#amigo\/(.+)$/) ?? [];
-  return uid ? decodeURIComponent(uid) : null;
+function rota() {
+  const [nome, id] = location.hash.slice(1).split("/");
+  let uid = null;
+  try { uid = id ? decodeURIComponent(id) : null; } catch { /* endereço malformado */ }
+  return { nome, id: uid };
 }
+const visitaNoEndereco = () => (rota().nome === "amigo" ? rota().id : null);
 
 function mostrarVisitado() {
   const { visita } = estado;
@@ -435,17 +516,18 @@ function mostrarVisitado() {
 function mostrarTela() {
   const dentro = Boolean(estado.usuario && estado.pagina && estado.edicoes &&
     (!estado.visita || estado.visita.edicoes));
-  const tela = ["#perfil", "#amigos"].includes(location.hash) ? "perfil" : "home";
+  const { nome } = rota();
+  const tela = ["perfil", "adicionar", "amigos"].includes(nome) ? nome : "home";
   document.body.classList.toggle("dentro", dentro);
   $("#topo").hidden = !dentro;
   $("#porta").hidden = dentro;
-  for (const nome of ["home", "perfil"]) $(`#${nome}`).hidden = !dentro || nome !== tela;
-  const ativo = location.hash === "#amigos" ? "amigos" : tela;
+  for (const t of ["home", "perfil", "adicionar", "amigos"]) $(`#${t}`).hidden = !dentro || t !== tela;
+  const ativo = ["adicionar", "amigos", "amigo"].includes(nome) ? "comunidade" : tela;
   for (const el of document.querySelectorAll("[data-tela]")) {
-    if (el.dataset.tela === ativo && !estado.visita) el.setAttribute("aria-current", "page");
+    if (el.dataset.tela === ativo) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   }
-  document.title = !dentro ? "Área restrita" : tela === "perfil" ? "Perfil" : "Maratona";
+  document.title = !dentro ? "Área restrita" : { perfil: "Perfil", adicionar: "Adicionar amigos", amigos: "Lista de amigos" }[tela] ?? "Maratona";
   return dentro;
 }
 
@@ -459,13 +541,15 @@ function atualizar() {
   });
   const perfil = meuPerfil();
   $("#conta-avatar").replaceChildren(avatar(perfil));
-  $("#conta-nome").textContent = perfil.nome;
+  $("#conta-nome").textContent = $("#conta-nome-menu").textContent = perfil.nome;
   $("#rodape").textContent = estado.pagina.rodape;
   $("#pendencia").hidden = !(estado.admin && estado.faltaImportar);
   mostrarVisitado();
   mostrarResumo();
   mostrarLista();
   mostrarPerfil();
+  mostrarAdicionar();
+  mostrarAmigos();
   ajustarTitulo(true);
   if (foco) $(`[data-chave="${foco}"]`)?.focus({ preventScroll: true });
 }
@@ -476,7 +560,7 @@ function fechar() {
   filmes = [];
   larguraTitulo = 0;
   for (const id of ["titulo", "resumo", "trilha", "agora", "lista", "rodape", "perfil",
-    "visitado", "conta-avatar", "conta-nome"]) $(`#${id}`).replaceChildren();
+    "adicionar", "amigos", "visitado", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
   mostrarTela();
 }
 
@@ -495,14 +579,8 @@ document.addEventListener("keydown", (e) => {
 addEventListener("hashchange", () => {
   acoes.visitar?.(visitaNoEndereco());
   atualizar();
-  if (location.hash === "#amigos") $("#amigos")?.scrollIntoView();
-  else scrollTo(0, 0);
+  scrollTo(0, 0);
 });
-// O botão do menu já deixa o campo pronto para digitar, mesmo se a tela já estiver aberta.
-$("#ir-amigos").addEventListener("click", () => setTimeout(() => {
-  $("#amigos")?.scrollIntoView();
-  $("[data-chave=campo-amigo]")?.focus({ preventScroll: true });
-}, 50));
 $(".filtros").addEventListener("change", mostrarLista);
 
 /* ---------- Firebase ---------- */
@@ -623,7 +701,7 @@ async function iniciar() {
 
     function sairDaVisita() {
       visitar(null);
-      location.hash = "#perfil";
+      location.hash = "#amigos";
       atualizar();
       avisar("Você não tem acesso a essa lista. A pessoa precisa adicionar você.");
     }

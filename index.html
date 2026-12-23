@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex">
   <title>Área restrita</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=7a195e46">
-  <script type="module" src="site.js?v=a9bfa78a"></script>
+  <link rel="stylesheet" href="style.css?v=e40c3286">
+  <script type="module" src="site.js?v=7221e8aa"></script>
 </head>
 <body>
   <header id="topo" hidden>
@@ -18,19 +18,22 @@
           <summary data-tela="perfil">Perfil</summary>
           <div class="submenu">
             <a href="#perfil">Ver perfil</a>
-            <a href="#amigos">Amigos</a>
             <button type="button" class="sair">Sair</button>
           </div>
         </details>
-        <a href="#amigos" data-tela="amigos" id="ir-amigos" aria-label="Adicionar amigos">
-          <span aria-hidden="true">+</span><span><span class="so-largo">Adicionar </span><span class="rotulo">amigos</span></span>
-        </a>
+        <details class="menu">
+          <summary data-tela="comunidade">Comunidade</summary>
+          <div class="submenu">
+            <a href="#adicionar">Adicionar amigos</a>
+            <a href="#amigos">Lista de amigos</a>
+          </div>
+        </details>
       </nav>
       <details class="menu conta">
         <summary aria-label="Conta conectada"><span id="conta-avatar"></span><span id="conta-nome"></span></summary>
         <div class="submenu">
+          <p id="conta-nome-menu"></p>
           <a href="#perfil">Ver perfil</a>
-            <a href="#amigos">Amigos</a>
           <button type="button" class="sair">Sair</button>
         </div>
       </details>
@@ -80,5 +83,7 @@
   </main>
 
   <main id="perfil" class="largura" hidden></main>
+  <main id="adicionar" class="largura" hidden></main>
+  <main id="amigos" class="largura" hidden></main>
 </body>
 </html>
