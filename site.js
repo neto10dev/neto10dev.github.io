@@ -50,6 +50,7 @@ const vazio = () => ({
   faltaAvaliacoes: false,
   avaliando: null,  // rascunho de nota e comentário na página do filme
   fichas: {},       // dados de filmes já buscados no TMDB
+  artes: {},        // artes de filmes já buscadas, para a capa do perfil
   caixas: {},       // campos de pesquisa, guardados para não perder o que foi digitado
   editor: null,     // rascunho da lista que estou criando ou editando
   visita: null,     // { uid, edicoes, minhas } quando estou no perfil de um amigo
@@ -638,16 +639,20 @@ function linhaFilme(f, href, detalhe) {
 }
 
 function pesquisaHome() {
+  return pesquisaTmdb("home", (f) => {
+    const nota = filmesDe(estado).find((m) => m.tmdb === f.tmdb)?.notaDela;
+    return linhaFilme({ ...f, notaDela: nota }, `#filme/${f.tmdb}`, f.ano ?? "Sem data");
+  });
+}
+
+// Busca no TMDB enquanto a pessoa digita. `linha` desenha cada filme; `antes`, o que aparece com o campo vazio.
+function pesquisaTmdb(chave, linha, antes = () => []) {
   let buscado = null;
   let resultados = [];
   let espera;
   let vez = 0;
-  return pesquisa("home", "Pesquisar filme", "Digite o nome do filme", (texto, aviso, achados) => {
-    const mostrar = () => {
-      const meus = new Map(filmesDe(estado).filter((f) => f.tmdb).map((f) => [f.tmdb, f]));
-      achados.replaceChildren(...resultados.map((f) => linhaFilme({ ...f, notaDela: meus.get(f.tmdb)?.notaDela },
-        `#filme/${f.tmdb}`, f.ano ?? "Sem data")));
-    };
+  return pesquisa(chave, "Pesquisar filme", "Digite o nome do filme", (texto, aviso, achados) => {
+    const mostrar = () => achados.replaceChildren(...(texto.length < 2 ? antes() : resultados.map(linha)));
     if (texto === buscado) { mostrar(); return; }
     clearTimeout(espera);
     const minha = vez += 1;
@@ -1843,6 +1848,87 @@ async function prepararFoto(arquivo) {
   }
 }
 
+// A capa é uma arte do TMDB. O perfil é escrito pela própria pessoa, então o formato é conferido aqui.
+function faixaDe(perfil) {
+  const c = perfil?.capa;
+  const { poster: arte } = limparItem({ poster: c?.arte });
+  if (!arte) return [];
+  const img = criar("img");
+  img.src = capaTmdb(arte, "w1280");
+  img.srcset = `${capaTmdb(arte, "w780")} 780w, ${capaTmdb(arte, "w1280")} 1280w`;
+  img.sizes = "(max-width: 75rem) 100vw, 72rem";
+  img.alt = "";
+  const faixa = compor("div", "faixa", img);
+  if (Number.isInteger(c.tmdb)) faixa.append(elo("de-onde", String(c.nome ?? "").slice(0, 120), `#filme/${c.tmdb}`));
+  return [faixa];
+}
+
+// Artes de um filme: undefined enquanto carrega, null se não existe, "erro" se a busca falhou.
+function artesDe(id) {
+  const meu = estado;
+  if (!(id in meu.artes) && meu.tmdb) {
+    meu.artes[id] = undefined;
+    tmdb(`movie/${id}`, { append_to_response: "images", include_image_language: "null,pt,en" }).then((d) => {
+      const boas = (d.images?.backdrops ?? []).filter((a) => a.width >= 1280 && limparItem({ poster: a.file_path }).poster);
+      // Primeiro as artes sem nada escrito, que combinam melhor com o nome da pessoa por perto.
+      boas.sort((a, b) => Boolean(a.iso_639_1) - Boolean(b.iso_639_1));
+      meu.artes[id] = { nome: limparItem({ nome: d.title }).nome, artes: boas.map((a) => a.file_path), mostrar: 12 };
+    }).catch((erro) => { meu.artes[id] = erro.message === "TMDB 404" ? null : "erro"; })
+      .then(() => { if (estado === meu && telaAtual() === "capa") atualizar(); });
+  }
+  return meu.artes[id];
+}
+
+function mostrarCapa() {
+  const tela = $("#capa");
+  const id = /^\d{1,9}$/.test(rota().id ?? "") ? Number(rota().id) : 0;
+  tela.replaceChildren(elo("trailer", id ? "← Escolher outro filme" : "← Meu perfil", id ? "#capa" : "#perfil"));
+  if (!estado.tmdb) {
+    tela.append(criar("h1", "", "Escolher capa"), criar("p", "nenhum", "A busca de filmes ainda não foi ativada pelo administrador."));
+    return;
+  }
+  if (!id) {
+    const linha = (f) => linhaFilme({ ...f, comentario: "" }, `#capa/${f.tmdb}`, f.ano ?? "Sem data");
+    tela.append(criar("h1", "", "Escolher capa"), criar("p", "nenhum", "Pesquise um filme e escolha uma das artes dele."),
+      pesquisaTmdb("capa", linha, () => {
+        const favoritos = filmesDe(estado).filter((f) => f.tmdb && f.notaDela >= 4).sort((a, b) => b.notaDela - a.notaDela).slice(0, 6);
+        return favoritos.length ? [criar("li", "dica-achados", "Os que você mais gostou"), ...favoritos.map((f) => linhaFilme({ ...f, comentario: "" }, `#capa/${f.tmdb}`))] : [];
+      }));
+    return;
+  }
+  const dados = artesDe(id);
+  if (!dados || dados === "erro") {
+    tela.append(criar("p", "nenhum", dados === null ? "Filme não encontrado."
+      : dados ? "Não foi possível carregar as artes agora. Recarregue a página." : "Carregando…"));
+    return;
+  }
+  const { nome, artes } = dados;
+  tela.append(criar("h1", "", nome), criar("p", "nenhum", artes.length ? "Toque na arte que você quer na capa." : "Este filme não tem artes para capa. Escolha outro."));
+  const atualArte = meuPerfil().capa?.arte;
+  const grade = criar("div", "artes");
+  grade.append(...artes.slice(0, dados.mostrar).map((arte, n) => {
+    const img = criar("img");
+    img.src = capaTmdb(arte, "w780");
+    img.alt = "";
+    img.loading = "lazy";
+    const botao = acionar("arte", undefined, async () => {
+      if (await acoes.salvarCapa({ arte, tmdb: id, nome })) location.hash = "#perfil";
+    });
+    botao.setAttribute("aria-label", `Usar a arte ${n + 1} de ${nome}`);
+    botao.dataset.chave = `arte-${n}`;
+    botao.append(img);
+    if (arte === atualArte) {
+      botao.setAttribute("aria-pressed", "true");
+      botao.append(criar("span", "", "Sua capa"));
+    }
+    return botao;
+  }));
+  tela.append(grade);
+  if (artes.length > dados.mostrar) {
+    tela.append(acionar("botao secundario", `Mostrar mais artes (${artes.length - dados.mostrar})`, () => { dados.mostrar += 12; atualizar(); }));
+  }
+}
+
 function cartaoPerfil(uid, perfil, meu) {
   const cartao = criar("section", "cartao");
   const dados = criar("div", "quem");
@@ -1880,6 +1966,12 @@ function cartaoPerfil(uid, perfil, meu) {
       if (confirm(`Remover a foto de ${perfil.nome}?`)) acoes.salvarFoto(uid, "");
     };
     acoesFoto.append(remover);
+  }
+  if (meu) {
+    acoesFoto.append(elo("botao secundario", perfil.capa ? "Trocar capa" : "Escolher capa", "#capa"));
+    if (perfil.capa) {
+      acoesFoto.append(acionar("botao secundario", "Remover capa", () => { if (confirm("Remover a capa do seu perfil?")) acoes.salvarCapa(null); }));
+    }
   }
   controles.append(acoesFoto);
   if (!meu && estado.dei.includes(uid)) {
@@ -1940,7 +2032,7 @@ function mostrarAmigo() {
   document.title = perfil ? nome : "Perfil";
   const topo = compor("div", "visitado", avatar(perfil, "grande"),
     compor("div", "quem", criar("h1", "", perfil ? nome : "Perfil não encontrado"), elo("trailer", "← Lista de amigos", "#amigos")));
-  $("#amigo").replaceChildren(topo);
+  $("#amigo").replaceChildren(...faixaDe(perfil), topo);
   if (!perfil) return;
   if (negado) {
     const dei = estado.dei.includes(uid);
@@ -2175,7 +2267,7 @@ function meuPerfil() {
 
 function mostrarPerfil() {
   const tela = $("#perfil");
-  tela.replaceChildren(cartaoPerfil(estado.usuario.uid, meuPerfil(), true));
+  tela.replaceChildren(...faixaDe(meuPerfil()), cartaoPerfil(estado.usuario.uid, meuPerfil(), true));
   const listas = listasDe(estado);
   tela.append(secaoAvaliacoes(estado.usuario.uid));
   const links = criar("p", "links");
@@ -2205,13 +2297,13 @@ const visitaNoEndereco = () => (rota().nome === "amigo" ? rota().id : null);
 
 const TELAS = {
   home: ["Home", mostrarHome], listas: ["Minhas listas", mostrarListas], lista: ["Lista", mostrarLista],
-  editor: ["Criar lista", mostrarEditor], perfil: ["Perfil", mostrarPerfil],
+  editor: ["Criar lista", mostrarEditor], perfil: ["Perfil", mostrarPerfil], capa: ["Escolher capa", mostrarCapa],
   adicionar: ["Adicionar amigos", mostrarAdicionar], amigos: ["Lista de amigos", mostrarAmigos],
   amigo: ["Amigo", mostrarAmigo], aprovacoes: ["Aprovações", () => {}],
   convites: ["Convites", mostrarConvites], envio: ["Convidar", mostrarEnvio],
   duelos: ["Duelos", mostrarDuelos], duelo: ["Duelo", mostrarDuelo], filme: ["Filme", mostrarFilme],
 };
-const MENU = { listas: "listas", lista: "listas", editor: "listas", adicionar: "comunidade", amigos: "comunidade", amigo: "comunidade",
+const MENU = { capa: "perfil", listas: "listas", lista: "listas", editor: "listas", adicionar: "comunidade", amigos: "comunidade", amigo: "comunidade",
   convites: "comunidade", envio: "comunidade", duelos: "comunidade", duelo: "comunidade" };
 
 function telaAtual() {
@@ -2268,7 +2360,7 @@ function fechar() {
   acoes = {};
   filmes = [];
   larguraTitulo = 0;
-  for (const id of ["titulo", "resumo", "trilha", "agora", "itens", "rodape", "cabeca", "home", "listas", "editor", "perfil",
+  for (const id of ["titulo", "resumo", "trilha", "agora", "itens", "rodape", "cabeca", "home", "listas", "editor", "perfil", "capa",
     "adicionar", "amigos", "amigo", "aprovacoes", "convites", "envio", "duelos", "duelo", "filme", "chegada", "conta-avatar", "conta-nome", "conta-nome-menu"]) $(`#${id}`).replaceChildren();
   mostrarTela();
 }
@@ -2357,7 +2449,7 @@ async function iniciar() {
         if (dono && dono !== usuario.uid) continue;
         if (dono && atualSalvo?.nome === nome) return;
         const lote = fs.writeBatch(db);
-        lote.set(perfilRef, { nome, email: "", foto: atualSalvo?.foto ?? "" });
+        lote.set(perfilRef, { nome, email: "", foto: atualSalvo?.foto ?? "", ...(atualSalvo?.capa && { capa: atualSalvo.capa }) });
         if (!dono) lote.set(nomeRef(nome), { uid: usuario.uid });
         await lote.commit();
         return;
@@ -2659,6 +2751,9 @@ async function iniciar() {
         (uid === usuario.uid ? garantirPerfil() : Promise.resolve())
           .then(() => fs.updateDoc(fs.doc(db, "perfis", uid), { foto })),
         foto ? "Foto salva" : "Foto removida", "Não foi possível salvar a foto."),
+      salvarCapa: (nova) => gravar(
+        garantirPerfil().then(() => fs.updateDoc(perfilRef, { capa: nova ?? fs.deleteField() })),
+        nova ? "Capa salva" : "Capa removida", "Não foi possível salvar a capa."),
       trocarNome,
       adicionarAmigo,
       adicionarUid,

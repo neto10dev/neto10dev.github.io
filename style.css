@@ -382,6 +382,24 @@ main h1:not(#titulo, .quem h1) { margin: 0; font-size: clamp(2.375rem, 7vw, 3.75
 .amigo strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 a.botao { text-decoration: none; }
 
+/* Capa do perfil: uma faixa larga, com a foto da pessoa apoiada na borda */
+.faixa { position: relative; height: clamp(10rem, 27vw, 20rem); overflow: hidden; background: var(--painel); border-radius: 10px; }
+.faixa > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; }
+.faixa::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(to top, rgb(14 9 10 / 0.8), transparent); pointer-events: none; }
+.de-onde { position: absolute; z-index: 1; right: 0.5rem; bottom: 0; max-width: calc(100% - 11rem); padding: 0.625rem 0.5rem; overflow: hidden; color: var(--texto); font-size: 0.875rem; text-overflow: ellipsis; text-underline-offset: 0.2em; white-space: nowrap; }
+.faixa + .cartao { padding-top: 1rem; }
+.faixa + .cartao > .avatar { align-self: start; }
+.faixa + :is(.cartao, .visitado) > .avatar { position: relative; z-index: 1; margin-top: -4.5rem; border: 4px solid var(--fundo); }
+.faixa + .visitado { align-items: start; margin-top: 1rem; }
+
+/* Escolha da capa */
+.artes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); gap: 1rem; margin: 1.25rem 0; }
+.arte { position: relative; padding: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--painel); border: 0; border-radius: 8px; cursor: pointer; }
+.arte img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.arte:hover, .arte[aria-pressed="true"] { outline: 3px solid var(--destaque); outline-offset: 2px; }
+.arte span { position: absolute; left: 0.5rem; bottom: 0.5rem; padding: 0.25rem 0.625rem; color: #2b1213; font: inherit; font-size: 0.875rem; font-weight: 700; background: var(--estrela); border-radius: 4px; }
+.pesquisa .achados .dica-achados { padding: 0.75rem 0 0.25rem; color: var(--suave); border: 0; }
+
 /* Nome de pessoa: leva ao perfil */
 .pessoa { color: inherit; text-decoration: underline; text-decoration-color: var(--suave); text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 .pessoa:hover { color: var(--destaque); text-decoration-color: currentColor; }
@@ -864,6 +882,8 @@ main .submenu { z-index: 5; }
   .cartao { grid-template-columns: 5rem 1fr; gap: 0 1rem; padding: 1rem 0 1.5rem; }
   .cartao > .avatar { grid-row: auto; width: 5rem; height: 5rem; font-size: 2.25rem; }
   .cartao > .quem { align-self: center; }
+  .faixa + :is(.cartao, .visitado) > .avatar { margin-top: -2.75rem; }
+  .de-onde { max-width: calc(100% - 7rem); }
   .quem h1 { font-size: 2rem; }
   .acoes-perfil { grid-column: 1 / -1; }
   .acoes-foto .botao { flex: 1 1 auto; justify-content: center; }
