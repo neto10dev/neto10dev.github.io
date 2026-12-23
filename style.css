@@ -602,7 +602,13 @@ main#home h1:not(#titulo) { font-size: 2.5rem; }
 .onde .fonte { color: var(--suave); font-size: 0.875rem; }
 .onde a { color: var(--destaque); }
 .servicos { display: grid; gap: 0.5rem; margin: 0.75rem 0 0; padding: 0; list-style: none; }
-.servicos li { display: flex; align-items: center; gap: 0.625rem; font-weight: 600; }
+.onde h3 { margin: 1.25rem 0 0; font-size: 1rem; }
+.servicos li > * { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; padding: 0.25rem 0.5rem; margin-inline: -0.5rem; border-radius: 8px; }
+.servicos a { color: inherit; text-decoration: none; transition: background-color 0.15s; }
+.servicos a:hover { background: rgb(255 255 255 / 0.1); }
+.servicos a::after { content: "↗"; margin-left: auto; color: var(--destaque); }
+.servicos li span > * { display: block; overflow-wrap: anywhere; }
+.servicos small { color: var(--suave); }
 .servicos img { width: 2.25rem; border-radius: 6px; }
 
 /* Avaliação em forma de ingresso */

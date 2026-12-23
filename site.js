@@ -51,6 +51,7 @@ const vazio = () => ({
   faltaAvaliacoes: false,
   avaliando: null,  // rascunho de nota e comentário na página do filme
   fichas: {},       // dados de filmes já buscados no TMDB
+  enderecos: {},    // links diretos de cada filme nos streamings
   artes: {},        // artes de filmes já buscadas, para a capa do perfil
   caixas: {},       // campos de pesquisa, guardados para não perder o que foi digitado
   editor: null,     // rascunho da lista que estou criando ou editando
@@ -762,28 +763,84 @@ function detalhesDe(d) {
   };
 }
 
-function painelFilme({ linhas, streaming, alugar, link }) {
+/* O TMDB diz em que serviço o filme está, mas não o endereço dele lá. O Wikidata, que é aberto, guarda o código de
+   muitos filmes em cada serviço. Qualquer um edita o Wikidata: o formato é conferido e o domínio é sempre o do serviço. */
+const CODIGOS = {
+  netflix: ["P1874", /^\d{5,12}$/, "https://www.netflix.com/title/"],
+  disney: ["P13902", /^entity-[0-9a-f-]{36}$/, "https://www.disneyplus.com/browse/"],
+  disneyAntigo: ["P7595", /^[\w-]{8,16}$/, "https://www.disneyplus.com/movies/wd/"],
+  prime: ["P14462", /^amzn1\.dv\.gti\.[0-9a-f-]{36}$/, "https://www.primevideo.com/detail/"],
+  primeAntigo: ["P14440", /^[0-9A-Z]{20,32}$/, "https://www.primevideo.com/detail/"],
+  apple: ["P9586", /^umc\.cmc\.[0-9a-z]{15,40}$/, "https://tv.apple.com/br/movie/"],
+  mubi: ["P7299", /^\d{1,9}$/, "https://mubi.com/films/"],
+};
+// Em ordem: os canais vendidos dentro do Prime Video e da Apple TV abrem neles, e não no serviço de origem.
+const SERVICOS = [
+  [/amazon|prime video/i, ["prime", "primeAntigo"], "https://www.primevideo.com/search?phrase="],
+  [/apple tv/i, ["apple"]],
+  [/netflix/i, ["netflix"]],
+  [/disney/i, ["disney", "disneyAntigo"]],
+  [/^mubi/i, ["mubi"]],
+  [/claro/i, [], "https://www.clarotvmais.com.br/busca?q="],
+];
+
+// Endereços diretos de um filme. Chegam depois da página; até lá, e se falhar, vale a busca ou a página do TMDB.
+function enderecosDe(id) {
+  const meu = estado;
+  if (!(id in meu.enderecos)) {
+    meu.enderecos[id] = {};
+    const pares = Object.entries(CODIGOS).map(([nome, [p]]) => `("${nome}" wdt:${p})`).join(" ");
+    const url = new URL("https://query.wikidata.org/sparql");
+    url.search = new URLSearchParams({ format: "json",
+      query: `SELECT ?s ?v WHERE { VALUES (?s ?p) { ${pares} } ?f wdt:P4947 "${Number(id)}"; ?p ?v }` });
+    fetch(url, { signal: AbortSignal.timeout(15e3) }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((d) => {
+      for (const { s, v } of d.results.bindings) {
+        const [, formato, base] = CODIGOS[s.value];
+        if (formato.test(v.value)) meu.enderecos[id][s.value] ??= base + v.value;
+      }
+      if (estado === meu && telaAtual() === "filme") atualizar();
+    }).catch(() => {});
+  }
+  return meu.enderecos[id];
+}
+
+// Para onde leva o toque num serviço: o filme, a busca do serviço ou a página do TMDB com os links.
+function destino(servico, titulo, enderecos, link) {
+  const [, codigos = [], busca] = SERVICOS.find(([nome]) => nome.test(servico)) ?? [];
+  const direto = codigos.map((c) => enderecos[c]).find(Boolean);
+  if (direto) return [direto, "Abrir o filme"];
+  if (busca) return [busca + encodeURIComponent(titulo), "Buscar o filme"];
+  return link ? [link, "Ver o link no TMDB"] : null;
+}
+
+function listaServicos(servicos, titulo, enderecos, link) {
+  const ul = criar("ul", "servicos");
+  ul.append(...servicos.map((s) => {
+    const [href, acao] = destino(s.nome, titulo, enderecos, link) ?? [];
+    const linha = href ? elo("", undefined, href) : criar("span");
+    if (href) { linha.target = "_blank"; linha.rel = "noopener noreferrer"; linha.dataset.chave = `servico-${s.nome}`; }
+    if (s.logo) {
+      const img = criar("img");
+      img.src = capaTmdb(s.logo, "w92");
+      img.alt = "";
+      linha.append(img);
+    }
+    linha.append(compor("span", "", criar("strong", "", s.nome), ...(acao ? [criar("small", "", acao)] : [])));
+    return compor("li", "", linha);
+  }));
+  return ul;
+}
+
+function painelFilme({ linhas, streaming, alugar, link }, titulo, enderecos) {
   const dl = criar("dl");
   dl.append(...linhas.map(([rotulo, valor]) => compor("div", "", criar("dt", "", rotulo), criar("dd", "", valor))));
   const onde = compor("div", "onde", criar("h2", "", "Onde assistir"));
   if (streaming.length) {
-    const ul = criar("ul", "servicos");
-    ul.append(...streaming.map((s) => {
-      const li = criar("li");
-      if (s.logo) {
-        const img = criar("img");
-        img.src = capaTmdb(s.logo, "w92");
-        img.alt = "";
-        li.append(img);
-      }
-      li.append(s.nome);
-      return li;
-    }));
-    onde.append(ul);
+    onde.append(listaServicos(streaming, titulo, enderecos, link));
   } else {
     onde.append(criar("p", "", "Não está em nenhum streaming no Brasil agora."));
   }
-  if (alugar.length) onde.append(criar("p", "", `Para alugar ou comprar: ${alugar.slice(0, 5).map((s) => s.nome).join(", ")}.`));
+  if (alugar.length) onde.append(criar("h3", "", "Alugar ou comprar"), listaServicos(alugar.slice(0, 5), titulo, enderecos, link));
   const fonte = criar("p", "fonte", "Disponibilidade: JustWatch. ");
   if (link) {
     const a = elo("", "Ver opções", link);
@@ -894,7 +951,7 @@ function mostrarFilme() {
   if (dados.trailer) info.append(linkTrailer({ trailer: dados.trailer, filme: dados.nome }));
   const pagina = compor("div", "pagina-filme", compor("div", "", compor("div", "ficha", poster, info),
     visita ? avaliacaoDoAmigo(marcado, id) : minhaAvaliacao({ ...dados, tmdb: id }, marcado)));
-  if (dados.detalhes) pagina.append(painelFilme(dados.detalhes));
+  if (dados.detalhes) pagina.append(painelFilme(dados.detalhes, dados.nome, enderecosDe(id)));
   tela.append(pagina);
 }
 
