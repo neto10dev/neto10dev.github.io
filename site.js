@@ -262,7 +262,7 @@ function linksListas(listas, base = "#lista/") {
     if (l.favorita) topo.append(criar("span", "selo", "Favorita"));
     const capas = l.itens.filter((f) => f.poster || (f.lista === PRINCIPAL && estado.posteres[f.numero])).slice(0, 5);
     if (capas.length) {
-      const leque = compor("span", "leque", ...capas.map(capa));
+      const leque = compor("span", "leque", ...capas.map((f) => capa(f, "5.5rem")));
       leque.setAttribute("aria-hidden", "true");
       a.append(leque);
     }
@@ -312,6 +312,19 @@ function mostrarListas() {
 /* ---------- Busca de filmes (TMDB) ---------- */
 
 const capaTmdb = (poster, tamanho) => `https://image.tmdb.org/t/p/${tamanho}${poster}`;
+
+// O navegador escolhe o arquivo pela largura do pôster e pela nitidez da tela. A largura informada é menor que a
+// real para sobrar resolução: os arquivos pequenos do TMDB são muito comprimidos.
+function imagemPoster(poster, largura, classe) {
+  const img = criar("img", classe);
+  img.loading = "lazy";
+  img.alt = "";
+  img.sizes = largura;
+  img.srcset = [92, 185, 342, 500, 780].map((w) => `${capaTmdb(poster, `w${w}`)} ${Math.round(w / 1.5)}w`).join(", ");
+  img.src = capaTmdb(poster, "w342");
+  return img;
+}
+const LARGURA_MINI = "3.5rem";
 
 // Só passa adiante o que tem o formato esperado: as listas são escritas por outras pessoas.
 function limparItem(i) {
@@ -446,9 +459,7 @@ function mostrarEditor() {
       remover.setAttribute("aria-label", `Remover ${item.nome}`);
       let marcador = criar("span", "ordem", n + 1);
       if (item.poster) {
-        marcador = criar("img", "mini");
-        marcador.src = capaTmdb(item.poster, "w92");
-        marcador.alt = "";
+        marcador = imagemPoster(item.poster, "1.75rem", "mini");
       }
       li.append(marcador, campo, mover("↑", n - 1, "Subir"), mover("↓", n + 1, "Descer"), remover);
       if (estado.tmdb && !item.tmdb) {
@@ -563,8 +574,7 @@ function criarBusca(r, desenhar) {
       lista.replaceChildren(...achados.map((bruto) => {
         const { id: _, ...f } = limparItem(bruto);
         const li = criar("li");
-        const mini = f.poster ? criar("img", "mini") : criar("span", "mini");
-        if (f.poster) { mini.src = capaTmdb(f.poster, "w92"); mini.alt = ""; }
+        const mini = f.poster ? imagemPoster(f.poster, LARGURA_MINI, "mini") : criar("span", "mini");
         const texto2 = criar("div", "quem");
         texto2.append(criar("strong", "", f.nome), criar("p", "", f.ano ?? "Sem data"));
         const ja = r.itens.some((i) => i.tmdb === f.tmdb);
@@ -623,12 +633,9 @@ function pesquisa(chave, rotulo, dica, desenhar) {
 }
 
 function linhaFilme(f, href, detalhe) {
-  const mini = f.poster || (f.lista === PRINCIPAL && estado.posteres[f.numero]) ? criar("img", "mini") : criar("span", "mini");
-  if (mini.tagName === "IMG") {
-    mini.src = f.poster ? capaTmdb(f.poster, "w92") : estado.posteres[f.numero];
-    mini.alt = "";
-    mini.loading = "lazy";
-  }
+  const guardado = f.lista === PRINCIPAL && estado.posteres[f.numero];
+  const mini = f.poster ? imagemPoster(f.poster, LARGURA_MINI, "mini") : criar(guardado ? "img" : "span", "mini");
+  if (!f.poster && guardado) { mini.src = guardado; mini.alt = ""; }
   const texto = compor("div", "quem", criar("strong", "", f.filme ?? f.nome));
   if (detalhe) texto.append(criar("p", "", detalhe));
   if (f.comentario) texto.append(criar("p", "trecho", `“${f.comentario}”`));
@@ -849,10 +856,10 @@ function mostrarFilme() {
   document.title = dados.nome;
 
   const poster = criar("div", "poster");
-  const imagem = dados.poster ? capaTmdb(dados.poster, "w500") : marcado?.lista === PRINCIPAL && estado.posteres[marcado.numero];
+  const imagem = dados.poster || marcado?.lista === PRINCIPAL && estado.posteres[marcado.numero];
   if (imagem) {
-    const img = criar("img");
-    img.src = imagem;
+    const img = dados.poster ? imagemPoster(dados.poster, "(max-width: 52rem) 45vw, 17rem") : criar("img");
+    if (!dados.poster) img.src = imagem;
     img.alt = `Pôster de ${dados.nome}`;
     poster.append(img);
     const tons = coresDe(dados.poster ? capaTmdb(dados.poster, "w154") : imagem);
@@ -1085,8 +1092,7 @@ function painelEmAlta() {
   ol.append(...estado.emAlta.map((t, n) => {
     const a = elo("em-alta", undefined, t.serie ? `https://www.themoviedb.org/tv/${t.id}?language=pt-BR` : `#filme/${t.id}`);
     if (t.serie) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
-    const mini = criar(t.poster ? "img" : "span", "mini");
-    if (t.poster) { mini.src = capaTmdb(t.poster, "w92"); mini.alt = ""; mini.loading = "lazy"; }
+    const mini = t.poster ? imagemPoster(t.poster, LARGURA_MINI, "mini") : criar("span", "mini");
     a.append(criar("span", "posicao", String(n + 1)), mini, compor("span", "quem", criar("strong", "", t.nome),
       criar("small", "", [t.serie ? "Série" : "Filme", t.ano].filter(Boolean).join(" · "))));
     return compor("li", "", a);
@@ -1140,13 +1146,13 @@ function cartazDoDia(nota) {
 
 /* ---------- Home ---------- */
 
-function capa(f) {
+// `largura` é o tamanho em que o pôster aparece; os do Firebase são cópias pequenas, só para quem não tem o do TMDB.
+function capa(f, largura) {
   const poster = criar("div", "poster");
-  const imagem = f.lista === PRINCIPAL ? estado.posteres[f.numero] : f.poster && capaTmdb(f.poster, "w342");
-  if (imagem) {
-    const img = criar("img");
-    img.loading = "lazy";
-    img.src = imagem;
+  const guardado = f.lista === PRINCIPAL && estado.posteres[f.numero];
+  if (f.poster || guardado) {
+    const img = f.poster ? imagemPoster(f.poster, largura) : criar("img");
+    if (!f.poster) img.src = guardado;
     img.alt = `Pôster de ${f.filme}`;
     poster.append(img);
   } else {
@@ -1203,7 +1209,7 @@ function mostrarHome() {
     if (proximo.trailer) botoes.append(linkTrailer(proximo));
     texto.append(criar("p", "papel", assistindo ? "Assistindo agora" : "Próximo da lista"), criar("h2", "", proximo.filme),
       criar("p", "", lista.nome), criar("p", "", `${lista.vistos} de ${lista.itens.length} assistidos`), progresso(lista), botoes);
-    destaque.append(capa(proximo), texto);
+    destaque.append(capa(proximo, "14rem"), texto);
     tela.append(destaque);
   }
   const abertura = compor("div", "abertura", tela);
@@ -1251,7 +1257,7 @@ function mostrarHome() {
   ul.append(...melhores.map((f) => {
     const li = criar("li");
     const a = elo("", undefined, f.tmdb ? `#filme/${f.tmdb}` : `#lista/${f.lista}`);
-    a.append(capa(f), criar("strong", "", f.filme), estrelasDe(f.notaDela));
+    a.append(capa(f, "13rem"), criar("strong", "", f.filme), estrelasDe(f.notaDela));
     li.append(a);
     return li;
   }));
@@ -1368,7 +1374,7 @@ function item(f) {
   if (dados.children.length) info.append(dados);
   if (f.trailer) info.append(linkTrailer(f));
 
-  const poster = capa(f);
+  const poster = capa(f, "(max-width: 52rem) 7.25rem, 10.5rem");
   if (f.status === "visto" && modo !== "previa" && !li.classList.contains("simples")) {
     const carimbo = criar("span", "carimbo", "Assistido");
     carimbo.setAttribute("aria-hidden", "true"); // o status já é lido ao lado
@@ -1802,7 +1808,7 @@ function mostrarDuelo() {
       nota.append(criar("strong", "", formatar(valor)), estrelas);
     }
     nota.prepend(criar("span", "so-leitor", `${quem}: `));
-    lado.append(capa(f), criar("p", "nome-filme", f.filme), nota);
+    lado.append(capa(f, "(max-width: 40rem) 4.25rem, 7rem"), criar("p", "nome-filme", f.filme), nota);
     return lado;
   };
   // Só as linhas são refeitas ao ligar ou desligar: refazer a tela toda cortaria a animação.
@@ -2562,7 +2568,8 @@ async function iniciar() {
     // A lista principal nasceu sem o número do TMDB. O administrador completa uma vez, sozinho, ao entrar.
     let ligando = false;
     async function ligarPrincipal() {
-      if (ligando || !meu.admin || !meu.tmdb || !meu.pagina?.filmes.some((f) => f.tmdb === undefined)) return;
+      const falta = (f) => f.tmdb === undefined || (f.tmdb && f.poster === undefined);
+      if (ligando || !meu.admin || !meu.tmdb || !meu.pagina?.filmes.some(falta)) return;
       ligando = true;
       const simples = (t) => semAcento(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
       const achar = async (f) => {
@@ -2575,11 +2582,32 @@ async function iniciar() {
           .sort((a, b) => b.vote_count - a.vote_count)[0];
         return (igual ?? parecido)?.id ?? 0;
       };
-      const numeros = {};
-      for (const f of meu.pagina.filmes) if (f.tmdb === undefined) numeros[f.numero] = await achar(f);
+      const novos = {};
+      for (const f of meu.pagina.filmes.filter(falta)) {
+        const numero = f.tmdb ?? await achar(f);
+        novos[f.numero] = { tmdb: numero };
+        if (!numero) continue;
+        const { poster_path } = await tmdb(`movie/${numero}`).catch((erro) => {
+          if (erro.message === "TMDB 404") return {};
+          throw erro;
+        });
+        novos[f.numero].poster = limparItem({ poster: poster_path }).poster ?? "";
+      }
       if (!atual()) return;
       await fs.updateDoc(fs.doc(db, "conteudo", "maratona"),
-        { filmes: meu.pagina.filmes.map((f) => (f.numero in numeros ? { ...f, tmdb: numeros[f.numero] } : f)) });
+        { filmes: meu.pagina.filmes.map((f) => ({ ...f, ...novos[f.numero] })) });
+    }
+    // As cópias do Firebase são pesadas: só vêm enquanto algum filme não tem o pôster do TMDB.
+    let buscouPosteres = false;
+    function buscarPosteres() {
+      if (buscouPosteres || meu.pagina.filmes.every((f) => f.poster)) return;
+      buscouPosteres = true;
+      for (const parte of ["posteres-1", "posteres-2"]) {
+        extra(fs.getDoc(fs.doc(db, "conteudo", parte)), (d) => {
+          if (d.exists()) Object.assign(meu.posteres, d.data().imagens);
+          else meu.faltaImportar = true;
+        });
+      }
     }
     const tentarLigar = () => { ligarPrincipal().catch(() => {}); };
 
@@ -2768,6 +2796,7 @@ async function iniciar() {
       fs.onSnapshot(fs.doc(db, "conteudo", "maratona"), (d) => {
         if (!d.exists()) { avisar("A lista ainda não foi importada."); return; }
         meu.pagina = d.data();
+        buscarPosteres();
         tentarLigar();
         if (meu.edicoes) avisar("");
         atualizar();
@@ -2828,12 +2857,6 @@ async function iniciar() {
           atualizar();
         }, () => { if (atual()) { meu.faltaConvites = true; atualizar(); } }));
       }
-    }
-    for (const parte of ["posteres-1", "posteres-2"]) {
-      extra(fs.getDoc(fs.doc(db, "conteudo", parte)), (d) => {
-        if (d.exists()) Object.assign(meu.posteres, d.data().imagens);
-        else meu.faltaImportar = true;
-      });
     }
     extra(fs.getDoc(fs.doc(db, "conteudo", "tmdb")), (d) => { meu.tmdb = d.data()?.chave ?? null; meu.tmdbLido = true; tentarLigar(); });
     // Só o administrador consegue ler este endereço.
