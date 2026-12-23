@@ -71,9 +71,10 @@ const formatar = (nota) => nota.toLocaleString("pt-BR");
 function editorNota(f) {
   const linha = criar("div", "linha-nota");
   const grupo = criar("div", "notas");
-  const estrelas = criar("span", "estrelas", "★★★★★");
+  const estrelas = criar("span", "estrelas");
   estrelas.style.setProperty("--pct", `${(f.notaDela ?? 0) * 20}%`);
   const valor = criar("span", "valor", f.notaDela == null ? "" : formatar(f.notaDela));
+  valor.dataset.vazio = estado.visita ? "Sem nota" : "Dar nota";
   grupo.append(estrelas);
   linha.append(grupo, valor);
   if (estado.visita) {
@@ -285,6 +286,7 @@ function cartaoPerfil(uid, perfil, meu) {
   if (meu) dados.append(criar("p", "", `Seu ID de amigo: ${perfil.nome}`));
   if (meu && estado.admin) dados.append(criar("p", "papel", "Administrador"));
 
+  const controles = criar("div", "acoes-perfil");
   const acoesFoto = criar("div", "acoes-foto");
   const rotulo = criar("label", "botao", perfil.foto ? "Trocar foto" : "Adicionar foto");
   const entrada = criar("input");
@@ -315,7 +317,7 @@ function cartaoPerfil(uid, perfil, meu) {
     };
     acoesFoto.append(remover);
   }
-  dados.append(acoesFoto);
+  controles.append(acoesFoto);
   if (!meu && estado.dei.includes(uid)) {
     dados.append(criar("p", "", "✓ Já pode ver a sua lista"));
   } else if (!meu) {
@@ -326,10 +328,10 @@ function cartaoPerfil(uid, perfil, meu) {
     acoesFoto.prepend(adicionar);
   }
   if (meu) {
-    dados.append(formulario("nome", "Trocar nome", "Novo nome", estado.rascunho.nome ?? perfil.nome,
+    controles.append(formulario("nome", "Trocar nome", "Novo nome", estado.rascunho.nome ?? perfil.nome,
       (texto) => acoes.trocarNome(texto)));
   }
-  cartao.append(avatar(perfil, "grande"), dados);
+  cartao.append(avatar(perfil, "grande"), dados, controles);
   return cartao;
 }
 
@@ -512,6 +514,10 @@ function mostrarAprovacoes() {
       todos.href = "#aprovacoes";
       caixa.append(todos);
     }
+    // No celular a faixa fica baixa: um botão só, que leva à página onde se aprova ou recusa.
+    const ver = criar("a", "botao ver-pedido", esperando.length > 1 ? `Ver ${esperando.length} pedidos` : "Ver pedido");
+    ver.href = "#aprovacoes";
+    caixa.append(ver);
     aviso.append(caixa);
   }
 
@@ -671,6 +677,10 @@ addEventListener("hashchange", () => {
   atualizar();
   scrollTo(0, 0);
 });
+// Tocar em Home quando já se está nela volta ao topo.
+for (const link of document.querySelectorAll('#topo a[href="#home"]')) {
+  link.addEventListener("click", () => scrollTo({ top: 0 }));
+}
 $(".filtros").addEventListener("change", mostrarLista);
 
 /* ---------- Firebase ---------- */
