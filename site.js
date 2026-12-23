@@ -44,6 +44,7 @@ const vazio = () => ({
   renomear: null,   // { id, texto } enquanto troco um nome
   envio: null,      // rascunho de convite ou duelo
   tmdb: null,       // chave de leitura do TMDB; fica no Firebase, nunca neste código
+  filmeDoDia: undefined, // sugestão do dia; null se a busca falhou
   emAlta: undefined, // filmes e séries do dia no TMDB; null se a busca falhou
   avaliacoes: {},   // minhas avaliações individuais, pelo número do filme no TMDB
   faltaAvaliacoes: false,
@@ -131,6 +132,52 @@ async function copiarTexto(texto) {
   }
 }
 
+/* ---------- Animações ---------- */
+
+// A tela é refeita a cada gravação. Guardar a hora de cada momento deixa a animação continuar de onde estava.
+const momentos = {};
+const semMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function animar(el, momento, duracao, quadros, opcoes = {}) {
+  const passou = Date.now() - (momentos[momento] ?? 0);
+  if (passou >= duracao || semMovimento()) return;
+  el.animate(quadros, { duration: duracao, ...opcoes }).currentTime = passou;
+}
+function acenderEstrelas(estrelas, momento, nota) {
+  if (nota == null) return;
+  animar(estrelas, momento, 650, [{ "--pct": "0%" }, { "--pct": `${nota * 20}%` }], { easing: `steps(${Math.ceil(nota)})` });
+  animar(estrelas, momento, 900, [{ scale: 1 }, { scale: 1, offset: 0.65 }, { scale: 1.12, offset: 0.8 }, { scale: 1 }]);
+}
+
+// Muda o status de um filme da lista aberta, com o carimbo e a festa de quem termina.
+async function mudarStatus(f, status, nota) {
+  const feito = (s) => s === "visto" || s === "pulado";
+  const termina = feito(status) && !feito(f.status) && filmes.every((i) => i.numero === f.numero || feito(i.status));
+  if (nota != null) momentos[`nota-${f.numero}`] = Date.now();
+  if (status === "visto" && f.status !== "visto") momentos[`carimbo-${f.numero}`] = Date.now();
+  const { nome } = montarLista(f.lista, estado);
+  if (await acoes.salvarFilme(f, status, nota) && termina) festejar(nome);
+}
+
+function festejar(nome) {
+  $(".festa")?.remove();
+  const festa = compor("div", "festa", compor("div", "festa-texto", criar("strong", "", "Lista completa!"), criar("span", "", nome)));
+  festa.setAttribute("role", "status");
+  if (!semMovimento()) {
+    for (let i = 0; i < 44; i += 1) {
+      const pipoca = criar("i");
+      pipoca.style.left = `${Math.random() * 100}%`;
+      pipoca.style.scale = String(0.6 + Math.random() * 0.8);
+      pipoca.style.animationDelay = `${Math.random() * 1.6}s`;
+      pipoca.style.animationDuration = `${2.2 + Math.random() * 1.8}s`;
+      festa.append(pipoca);
+    }
+  }
+  const sair = () => festa.remove();
+  festa.onclick = sair;
+  setTimeout(sair, 6000);
+  document.body.append(festa);
+}
+
 /* ---------- Listas ---------- */
 
 // Junta os títulos de uma lista com as notas de uma pessoa (eu ou o amigo visitado).
@@ -212,6 +259,12 @@ function linksListas(listas, base = "#lista/") {
     const topo = criar("span", "lista-nome");
     topo.append(criar("strong", "", l.nome));
     if (l.favorita) topo.append(criar("span", "selo", "Favorita"));
+    const capas = l.itens.filter((f) => f.poster || (f.lista === PRINCIPAL && estado.posteres[f.numero])).slice(0, 5);
+    if (capas.length) {
+      const leque = compor("span", "leque", ...capas.map(capa));
+      leque.setAttribute("aria-hidden", "true");
+      a.append(leque);
+    }
     a.append(topo);
     if (!l.situacao) a.append(criar("small", "", `${l.vistos} de ${l.itens.length} assistidos`), progresso(l));
     li.append(a);
@@ -641,15 +694,127 @@ function secaoAvaliacoes(uid) {
 
 const ehFilme = (sub) => /^filme-\d{1,9}$/.test(sub ?? "");
 
+const duracao = (min) => (min > 0 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : "");
+
+// O que vai no painel ao lado do filme.
+function detalhesDe(d) {
+  const dolares = (v) => {
+    if (!(v > 0)) return "Não informado";
+    const [valor, um, varios] = v >= 1e9 ? [v / 1e9, "bilhão", "bilhões"] : v >= 1e6 ? [v / 1e6, "milhão", "milhões"] : [v, "", ""];
+    return `US$ ${valor.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${valor < 2 ? um : varios}`.trim();
+  };
+  const brasil = (d.release_dates?.results ?? []).find((r) => r.iso_3166_1 === "BR")?.release_dates ?? [];
+  const cinema = brasil.filter((r) => r.type === 3 || r.type === 2).map((r) => r.release_date).sort()[0];
+  const data = Date.parse(cinema ?? d.release_date);
+  const classe = brasil.map((r) => r.certification).find(Boolean);
+  const nomes = (lista) => lista.map((p) => String(p.name)).join(", ");
+  const onde = d["watch/providers"]?.results?.BR ?? {};
+  const servicos = (tipos) => {
+    const vistos = new Map();
+    for (const t of tipos) for (const s of onde[t] ?? []) {
+      if (!vistos.has(s.provider_id)) vistos.set(s.provider_id, { nome: String(s.provider_name), logo: limparItem({ poster: s.logo_path }).poster });
+    }
+    return [...vistos.values()];
+  };
+  return {
+    linhas: [
+      [cinema ? "Estreia no Brasil" : "Estreia", Number.isNaN(data) ? "Não informada" : new Date(data).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })],
+      ["Duração", duracao(d.runtime) || "Não informada"],
+      ["Bilheteria mundial", dolares(d.revenue)],
+      ["Orçamento", dolares(d.budget)],
+      ["Classificação", classe && (classe === "L" ? "Livre" : `${classe} anos`)],
+      ["Direção", nomes((d.credits?.crew ?? []).filter((p) => p.job === "Director").slice(0, 3))],
+      ["Elenco", nomes((d.credits?.cast ?? []).slice(0, 4))],
+      ["Nota no TMDB", d.vote_count > 0 && `${d.vote_average.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} de 10`],
+    ].filter(([, valor]) => valor),
+    streaming: servicos(["flatrate", "free", "ads"]),
+    alugar: servicos(["rent", "buy"]),
+    link: String(onde.link ?? "").startsWith("https://www.themoviedb.org/") ? onde.link : null,
+  };
+}
+
+function painelFilme({ linhas, streaming, alugar, link }) {
+  const dl = criar("dl");
+  dl.append(...linhas.map(([rotulo, valor]) => compor("div", "", criar("dt", "", rotulo), criar("dd", "", valor))));
+  const onde = compor("div", "onde", criar("h2", "", "Onde assistir"));
+  if (streaming.length) {
+    const ul = criar("ul", "servicos");
+    ul.append(...streaming.map((s) => {
+      const li = criar("li");
+      if (s.logo) {
+        const img = criar("img");
+        img.src = capaTmdb(s.logo, "w92");
+        img.alt = "";
+        li.append(img);
+      }
+      li.append(s.nome);
+      return li;
+    }));
+    onde.append(ul);
+  } else {
+    onde.append(criar("p", "", "Não está em nenhum streaming no Brasil agora."));
+  }
+  if (alugar.length) onde.append(criar("p", "", `Para alugar ou comprar: ${alugar.slice(0, 5).map((s) => s.nome).join(", ")}.`));
+  const fonte = criar("p", "fonte", "Disponibilidade: JustWatch. ");
+  if (link) {
+    const a = elo("", "Ver opções", link);
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    fonte.append(a);
+  }
+  onde.append(fonte);
+  return compor("aside", "painel-filme", criar("h2", "", "Informações"), dl, onde);
+}
+
+// As duas cores mais fortes do pôster viram o fundo da página do filme.
+const cores = {};
+function coresDe(imagem) {
+  if (imagem in cores) return cores[imagem];
+  cores[imagem] = null;
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    const tela = criar("canvas");
+    tela.width = 40;
+    tela.height = 60;
+    const ctx = tela.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, 40, 60);
+    const { data } = ctx.getImageData(0, 0, 40, 60);
+    const faixas = Array.from({ length: 24 }, () => ({ peso: 0, sat: 0 }));
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255];
+      const max = Math.max(r, g, b);
+      const dif = max - Math.min(r, g, b);
+      if (max < 0.2 || dif < 0.12) continue; // preto, branco e cinza não contam
+      const tom = (60 * (max === r ? (g - b) / dif + 6 : max === g ? (b - r) / dif + 2 : (r - g) / dif + 4)) % 360;
+      const faixa = faixas[Math.floor(tom / 15) % 24];
+      const sat = dif / max;
+      // Tom de pele aparece em quase todo pôster e raramente é a cor do filme.
+      const peso = dif * sat * (tom >= 12 && tom <= 48 ? 0.25 : 1);
+      faixa.peso += peso;
+      faixa.sat += peso * sat;
+    }
+    const ordem = faixas.map((f, n) => ({ ...f, tom: n * 15 + 7 })).filter((f) => f.peso > 3).sort((a, b) => b.peso - a.peso);
+    const longe = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) >= 40;
+    const um = ordem[0] ?? { tom: 20, sat: 0.1, peso: 1 };
+    const dois = ordem.find((f) => longe(f.tom, um.tom) && f.peso > um.peso * 0.12) ?? um;
+    const sat = (f) => Math.round(Math.min(0.72, f.sat / f.peso) * 100);
+    cores[imagem] = { um: `hsl(${um.tom} ${sat(um)}% 25%)`, dois: `hsl(${dois.tom} ${sat(dois)}% 20%)`, claro: `hsl(${um.tom} ${Math.max(20, sat(um))}% 80%)` };
+    if (estado.usuario && telaAtual() === "filme") atualizar();
+  };
+  img.src = imagem;
+  return null;
+}
+
 // Ficha do TMDB: undefined enquanto carrega, null se não existe, "erro" se a busca falhou.
 function fichaDe(id) {
   const meu = estado;
   if (!(id in meu.fichas) && meu.tmdb) {
     meu.fichas[id] = undefined;
-    tmdb(`movie/${id}`, { append_to_response: "videos", include_video_language: "pt,en" }).then((d) => {
-      const minutos = d.runtime > 0 ? `${Math.floor(d.runtime / 60)}h${String(d.runtime % 60).padStart(2, "0")}` : "";
+    tmdb(`movie/${id}`, { append_to_response: "videos,credits,release_dates,watch/providers", include_video_language: "pt,en" }).then((d) => {
       meu.fichas[id] = { ...limparItem({ ...doTmdb(d), id, trailer: escolherTrailer(d.videos?.results ?? []) }),
-        extras: [minutos, (d.genres ?? []).slice(0, 3).map((g) => String(g.name)).join(", ")].filter(Boolean) };
+        extras: [duracao(d.runtime), (d.genres ?? []).slice(0, 3).map((g) => String(g.name)).join(", ")].filter(Boolean),
+        detalhes: detalhesDe(d) };
     }).catch((erro) => { meu.fichas[id] = erro.message === "TMDB 404" ? null : "erro"; })
       .then(() => { if (estado === meu) atualizar(); });
   }
@@ -657,7 +822,10 @@ function fichaDe(id) {
 }
 
 function mostrarFilme() {
-  const tela = $("#filme");
+  const casa = $("#filme");
+  const tela = criar("div", "largura");
+  casa.replaceChildren(tela);
+  for (const nome of ["--um", "--dois", "--destaque"]) casa.style.removeProperty(nome);
   const { visita } = estado;
   const { id: parte, sub } = rota();
   const id = visita ? Number(sub.slice(6)) : /^\d{1,9}$/.test(parte ?? "") ? Number(parte) : 0;
@@ -682,6 +850,12 @@ function mostrarFilme() {
     img.src = imagem;
     img.alt = `Pôster de ${dados.nome}`;
     poster.append(img);
+    const tons = coresDe(dados.poster ? capaTmdb(dados.poster, "w154") : imagem);
+    if (tons) {
+      casa.style.setProperty("--um", tons.um);
+      casa.style.setProperty("--dois", tons.dois);
+      casa.style.setProperty("--destaque", tons.claro);
+    }
   } else {
     poster.append(criar("span", "", "Sem pôster"));
   }
@@ -689,14 +863,31 @@ function mostrarFilme() {
     criar("p", "", [dados.ano, ...dados.extras].filter(Boolean).join(" · ")),
     criar("p", "sinopse-filme", dados.sinopse || "Este filme ainda não tem sinopse em português."));
   if (dados.trailer) info.append(linkTrailer({ trailer: dados.trailer, filme: dados.nome }));
-  tela.append(compor("div", "ficha", poster, info), visita ? avaliacaoDoAmigo(marcado, id) : minhaAvaliacao({ ...dados, tmdb: id }, marcado));
+  const pagina = compor("div", "pagina-filme", compor("div", "", compor("div", "ficha", poster, info),
+    visita ? avaliacaoDoAmigo(marcado, id) : minhaAvaliacao({ ...dados, tmdb: id }, marcado)));
+  if (dados.detalhes) pagina.append(painelFilme(dados.detalhes));
+  tela.append(pagina);
 }
 
-function quadroAvaliacao(f) {
-  const quadro = criar("div", "avaliacao");
-  if (f.notaDela != null) quadro.append(compor("div", "nota-grande", criar("strong", "", formatar(f.notaDela)), estrelasDe(f.notaDela)));
-  if (f.comentario) quadro.append(criar("blockquote", "", f.comentario));
-  return quadro;
+// A avaliação é um ingresso: a nota fica no canhoto e o comentário, no bilhete.
+function ingresso(f, uid) {
+  const canhoto = criar("div", "canhoto");
+  if (f.notaDela != null) {
+    const estrelas = estrelasDe(f.notaDela);
+    canhoto.append(criar("strong", "", formatar(f.notaDela)), estrelas);
+    acenderEstrelas(estrelas, `ingresso-${f.tmdb}`, f.notaDela);
+  } else {
+    canhoto.append(criar("span", "", "Sem nota"));
+  }
+  const bilhete = compor("div", "bilhete", criar("strong", "", f.filme));
+  if (f.comentario) bilhete.append(criar("blockquote", "", f.comentario));
+  const quando = f.avaliado && new Date(Number.isFinite(f.avaliado) ? f.avaliado : Date.now()).toLocaleDateString("pt-BR");
+  const rodape = compor("p", "", pessoa(uid));
+  if (quando) rodape.append(criar("span", "", quando));
+  bilhete.append(rodape);
+  const el = compor("div", "ingresso", canhoto, bilhete);
+  animar(el, `ingresso-${f.tmdb}`, 600, [{ translate: "0 -2.5rem", rotate: "-2deg", opacity: 0 }, { translate: "0 0.25rem", rotate: "0.5deg", opacity: 1, offset: 0.7 }, { translate: "0 0", rotate: "0deg" }], { easing: "ease-out" });
+  return el;
 }
 
 function avaliacaoDoAmigo(f, id) {
@@ -704,7 +895,7 @@ function avaliacaoDoAmigo(f, id) {
   const secao = compor("section", "amigos", compor("h2", "", compor("span", "", "Avaliação de ", pessoa(uid))));
   if (!f) secao.append(criar("p", "nenhum", `Este filme não está no perfil de ${nomeDe(uid)}.`));
   else if (f.notaDela == null && !f.comentario) secao.append(criar("p", "nenhum", `${nomeDe(uid)} ainda não deu nota nem comentou. Status: ${ROTULOS[f.status]}.`));
-  else secao.append(quadroAvaliacao(f));
+  else secao.append(ingresso(f, uid));
   secao.append(elo("trailer", "Ver a minha avaliação", `#filme/${id}`));
   return secao;
 }
@@ -728,7 +919,7 @@ function minhaAvaliacao(dados, marcado) {
     }), acionar("botao secundario", "Apagar avaliação", () => {
       if (confirm(`Apagar a sua avaliação de ${dados.nome}? As notas nas suas listas continuam.`)) acoes.apagarAvaliacao(dados);
     }));
-    secao.append(quadroAvaliacao(marcado), botoes);
+    secao.append(ingresso(marcado, estado.usuario.uid), botoes);
     return secao;
   }
 
@@ -756,7 +947,7 @@ function minhaAvaliacao(dados, marcado) {
     const texto = r.comentario.trim();
     if (r.nota == null && !texto) { avisar("Dê uma nota ou escreva um comentário."); return; }
     salvar.disabled = true;
-    if (await acoes.avaliar(dados, r.nota, texto)) { estado.avaliando = null; atualizar(); }
+    if (await acoes.avaliar(dados, r.nota, texto)) { momentos[`ingresso-${dados.tmdb}`] = Date.now(); estado.avaliando = null; atualizar(); }
     salvar.disabled = false;
   };
   secao.append(form);
@@ -898,6 +1089,50 @@ function painelEmAlta() {
   return compor("aside", "painel-alta", criar("h2", "", "Em alta hoje"), ol);
 }
 
+/* ---------- Filme do dia ---------- */
+
+// Um filme por dia, o mesmo para todo mundo, entre os 400 mais votados do TMDB. Só repete depois de 400 dias.
+function buscarFilmeDoDia() {
+  const meu = estado;
+  const hoje = new Date();
+  const dia = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) / 86400e3;
+  if (!meu.tmdb || (meu.filmeDoDia !== undefined && meu.diaDoFilme === dia)) return;
+  meu.diaDoFilme = dia;
+  meu.filmeDoDia = undefined;
+  const sorteio = (dia * 7919) % 400;
+  // Sem os filmes do Marvel Studios (420): a sinopse poderia entregar a maratona.
+  tmdb("discover/movie", { sort_by: "vote_count.desc", "vote_average.gte": "7", include_adult: "false", without_companies: "420", page: String(Math.floor(sorteio / 20) + 1) })
+    .then(({ results }) => {
+      const f = results[sorteio % 20] ?? results[0];
+      meu.filmeDoDia = f ? { ...limparItem({ ...doTmdb(f), id: "" }), cena: limparItem({ poster: f.backdrop_path }).poster } : null;
+    }).catch(() => { meu.filmeDoDia = null; })
+    .then(() => { if (estado === meu && telaAtual() === "home") atualizar(); });
+}
+
+const vitrine = { chave: null, el: null };
+function cartazDoDia(nota) {
+  const f = estado.filmeDoDia;
+  if (!f) return criar("section", "cartaz"); // guarda o lugar enquanto carrega
+  const ficha = fichaDe(f.tmdb) || {};
+  const chave = JSON.stringify([f.tmdb, ficha.trailer, ficha.extras, nota]);
+  if (vitrine.chave === chave) return vitrine.el;
+  const cartaz = criar("section", "cartaz");
+  if (f.cena) {
+    const img = criar("img");
+    img.src = capaTmdb(f.cena, "w1280");
+    img.srcset = `${capaTmdb(f.cena, "w780")} 780w, ${capaTmdb(f.cena, "w1280")} 1280w`;
+    img.sizes = "100vw";
+    img.alt = "";
+    cartaz.append(img);
+  }
+  const botoes = compor("div", "acoes-foto", elo("botao", nota == null ? "Ver e avaliar" : `Sua nota: ${formatar(nota)}`, `#filme/${f.tmdb}`));
+  if (ficha.trailer) botoes.append(linkTrailer({ trailer: ficha.trailer, filme: f.nome }));
+  cartaz.append(compor("div", "largura", criar("p", "etiqueta", "Filme do dia"), criar("h2", "", f.nome),
+    criar("p", "", [f.ano, ...(ficha.extras ?? [])].filter(Boolean).join(" · ")), criar("p", "resumo-cartaz", f.sinopse ?? ""), botoes));
+  Object.assign(vitrine, { chave, el: cartaz });
+  return cartaz;
+}
+
 /* ---------- Home ---------- */
 
 function capa(f) {
@@ -932,6 +1167,7 @@ function mostrarHome() {
   let tela = criar("div", "principal");
   buscarNoticias();
   buscarEmAlta();
+  buscarFilmeDoDia();
   const listas = listasDe(estado);
   const todos = filmesDe(estado);
   const comNota = todos.filter((f) => f.notaDela != null);
@@ -967,9 +1203,11 @@ function mostrarHome() {
   }
   const abertura = compor("div", "abertura", tela);
   if (estado.emAlta?.length) abertura.append(painelEmAlta());
-  casa.replaceChildren(abertura);
+  const corpo = compor("div", "largura", abertura);
+  const doDia = estado.tmdb && estado.filmeDoDia !== null;
+  casa.replaceChildren(...(doDia ? [cartazDoDia(todos.find((f) => f.tmdb === estado.filmeDoDia?.tmdb)?.notaDela)] : []), corpo);
   if (noticias.trilho) noticias.trilho.scrollTo({ left: rolagem, behavior: "instant" });
-  tela = casa;
+  tela = corpo;
 
   const colunas = criar("div", "colunas");
   const suas = secaoListas("Suas listas", listas.slice(0, 4), "Nenhuma lista no seu perfil.");
@@ -1001,7 +1239,7 @@ function mostrarHome() {
     tela.append(secao);
   }
 
-  const melhores = [...comNota].sort((a, b) => b.notaDela - a.notaDela).slice(0, 6);
+  const melhores = [...comNota].sort((a, b) => b.notaDela - a.notaDela).slice(0, 5);
   if (!melhores.length) return;
   const secao = criar("section", "amigos");
   const ul = criar("ul", "melhores");
@@ -1024,6 +1262,7 @@ function editorNota(f, escolher) {
   const grupo = criar("div", "notas");
   const estrelas = criar("span", "estrelas");
   estrelas.style.setProperty("--pct", `${(f.notaDela ?? 0) * 20}%`);
+  acenderEstrelas(estrelas, `nota-${f.numero}`, f.notaDela);
   const valor = criar("span", "valor", f.notaDela == null ? "" : formatar(f.notaDela));
   valor.dataset.vazio = leitura ? "Sem nota" : "Dar nota";
   grupo.append(estrelas);
@@ -1051,8 +1290,9 @@ function editorNota(f, escolher) {
     // Tocar de novo na mesma nota remove a nota.
     botao.onclick = () => {
       const nota = n === f.notaDela ? null : n;
-      if (escolher) escolher(nota);
-      else acoes.salvarFilme(f, "visto", nota);
+      if (!escolher) { mudarStatus(f, "visto", nota); return; }
+      if (nota != null) momentos[`nota-${f.numero}`] = Date.now();
+      escolher(nota);
     };
     grupo.append(botao);
   }
@@ -1074,7 +1314,7 @@ function editorStatus(f) {
       select.value = f.status;
       return;
     }
-    acoes.salvarFilme(f, novo, novo === "visto" ? f.notaDela : null);
+    mudarStatus(f, novo, novo === "visto" ? f.notaDela : null);
   };
   return select;
 }
@@ -1123,7 +1363,14 @@ function item(f) {
   if (dados.children.length) info.append(dados);
   if (f.trailer) info.append(linkTrailer(f));
 
-  li.append(capa(f), info);
+  const poster = capa(f);
+  if (f.status === "visto" && modo !== "previa" && !li.classList.contains("simples")) {
+    const carimbo = criar("span", "carimbo", "Assistido");
+    carimbo.setAttribute("aria-hidden", "true"); // o status já é lido ao lado
+    animar(carimbo, `carimbo-${f.numero}`, 450, [{ scale: 3.2, opacity: 0 }, { scale: 0.9, opacity: 1, offset: 0.7 }, { scale: 1, opacity: 1 }], { easing: "ease-in" });
+    poster.append(carimbo);
+  }
+  li.append(poster, info);
   if (modo !== "previa") {
     const controles = criar("div", "controles");
     controles.append(editorStatus(f), editorNota(f));
@@ -1504,11 +1751,16 @@ function mostrarDuelo() {
   const placar = criar("div", "placar");
   for (const [campo, uid, nome] of [["eu", estado.usuario.uid, "Você"], ["outro", outro, nomeOutro]]) {
     const [quantas, valor] = media(campo);
+    const venceu = ambos.filter((p) => (campo === "eu" ? p.eu > p.outro : p.outro > p.eu)).length;
     const lado = criar("div", `lado ${campo}`);
     lado.append(avatar(estado.perfis[uid] ?? { nome }), compor("strong", "nome-lado", pessoa(uid, nome)), criar("strong", "media", valor),
-      criar("small", "", `média de ${quantas} ${quantas === 1 ? "nota" : "notas"}`));
+      criar("small", "", `média de ${quantas} ${quantas === 1 ? "nota" : "notas"}`),
+      criar("small", "", `venceu em ${venceu}`));
     placar.append(lado);
   }
+  const contra = criar("span", "contra", "VS");
+  contra.setAttribute("aria-hidden", "true");
+  placar.append(contra);
   tela.append(placar);
   if (ambos.length) {
     const iguais = ambos.filter((p) => p.eu === p.outro).length;
@@ -2201,7 +2453,7 @@ async function iniciar() {
           else lote.set(avaliacaoRef(f.tmdb), { ...avaliacao, nota, editada: fs.serverTimestamp() });
         }
       }
-      await gravar(lote.commit(), `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`);
+      return gravar(lote.commit(), `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`);
     }
 
     function avaliar(f, nota, comentario) {
