@@ -276,7 +276,8 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.25; text-wrap: balance; }
 }
 .valor { font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nenhum { color: var(--suave); }
-footer { max-width: 65ch; color: var(--suave); font-size: 0.875rem; }
+#rodape { max-width: 65ch; }
+footer { color: var(--suave); font-size: 0.875rem; }
 
 /* Perfil */
 .cartao { display: grid; grid-template-columns: 8rem 1fr; gap: 0 1.5rem; padding: 1.5rem 0; }
@@ -433,7 +434,23 @@ p.status { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--suave); b
 .editor h2 { margin-top: 2rem; }
 .editor > .botao { margin-top: 0.75rem; }
 .editor .acoes-foto { margin-top: 2rem; }
-.itens li { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--linha); }
+#creditos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding-block: 1.25rem; }
+#creditos a { display: flex; }
+#creditos p { flex: 1 1 16rem; margin: 0; }
+.busca .nenhum { margin: 0.5rem 0 0; }
+.busca .nenhum:empty { display: none; }
+.busca { scroll-margin-top: 5rem; }
+.achados { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.achados li { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--linha); }
+.achados .quem { flex: 1; }
+.achados .quem p { margin: 0; font-size: 0.9375rem; }
+.achados strong { overflow-wrap: anywhere; }
+.achados .botao { flex: none; padding-inline: 0.875rem; }
+.mini { flex: none; width: 2.5rem; aspect-ratio: 2 / 3; object-fit: cover; background: var(--vazio); border-radius: 3px; }
+.itens .mini { width: 1.75rem; }
+.mais-link { flex: 1 0 100%; padding: 0.25rem 0 0.25rem 2.25rem; font: inherit; font-size: 0.9375rem; font-weight: 600; text-align: left; color: var(--destaque); background: none; border: 0; cursor: pointer; }
+.itens li > input { flex: 1 1 0; }
+.itens li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--linha); }
 .ordem { flex: none; width: 1.75rem; color: var(--suave); font-variant-numeric: tabular-nums; }
 .botao.curto { flex: none; justify-content: center; width: 2.75rem; padding: 0; }
 .botao:disabled { opacity: 0.4; cursor: default; }
@@ -640,7 +657,7 @@ main .submenu { z-index: 5; }
   .destaque { grid-template-columns: 6.5rem 1fr; gap: 1rem; padding: 1rem; }
   .destaque .acoes-foto { gap: 0 1rem; margin-top: 0.75rem; }
   .itens li { gap: 0.375rem; }
-  .ordem { width: 1.25rem; }
+  .ordem, .itens .mini { width: 1.5rem; }
   .topo-pagina .botao { width: 100%; justify-content: center; }
   .convite .avatar { width: 4rem; height: 4rem; font-size: 1.75rem; }
   .convite .quem { flex: 1 1 10rem; }

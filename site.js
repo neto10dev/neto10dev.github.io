@@ -43,6 +43,7 @@ const vazio = () => ({
   soAmbos: false,
   renomear: null,   // { id, texto } enquanto troco um nome
   envio: null,      // rascunho de convite ou duelo
+  tmdb: null,       // chave de leitura do TMDB; fica no Firebase, nunca neste código
   editor: null,     // rascunho da lista que estou criando ou editando
   visita: null,     // { uid, edicoes, minhas } quando estou no perfil de um amigo
   rascunho: { nome: null, amigo: "" },
@@ -120,7 +121,7 @@ function montarLista(id, fonte) {
     if (!c) return { ...base, situacao: c === null ? "sumiu" : "carregando", nome: c === null ? "Lista indisponível" : "Carregando…" };
     marcas = minha?.marcas ?? {};
     itens = (Array.isArray(c.itens) ? c.itens : []).filter((i) => i && ID_ITEM.test(i.id))
-      .map((i, n) => ({ numero: i.id, ordem: n + 1, filme: String(i.nome) }));
+      .map(limparItem).map(({ id: numero, nome, ano, ...f }, n) => ({ ...f, numero, ordem: n + 1, filme: nome, lancamento: ano }));
     Object.assign(base, { nome: String(c.nome), descricao: String(c.descricao), dono: c.dono });
   }
   base.itens = itens.map((f) => {
@@ -199,17 +200,78 @@ function mostrarListas() {
   tela.append(tiradas);
 }
 
+/* ---------- Busca de filmes (TMDB) ---------- */
+
+const capaTmdb = (poster, tamanho) => `https://image.tmdb.org/t/p/${tamanho}${poster}`;
+
+// Só passa adiante o que tem o formato esperado: as listas são escritas por outras pessoas.
+function limparItem(i) {
+  const serve = (texto, formato) => typeof texto === "string" && formato.test(texto);
+  const limpo = { id: i.id, nome: String(i.nome ?? "").trim().slice(0, 120) };
+  if (Number.isInteger(i.tmdb)) limpo.tmdb = i.tmdb;
+  if (serve(i.ano, /^\d{4}$/)) limpo.ano = i.ano;
+  if (serve(i.poster, /^\/[\w-]+\.(jpg|png)$/)) limpo.poster = i.poster;
+  if (serve(i.trailer, /^[\w-]{6,20}$/)) limpo.trailer = i.trailer;
+  if (typeof i.sinopse === "string" && i.sinopse) limpo.sinopse = i.sinopse.slice(0, 700);
+  return limpo;
+}
+
+async function tmdb(caminho, parametros = {}, chave = estado.tmdb) {
+  const url = new URL(`https://api.themoviedb.org/3/${caminho}`);
+  url.search = new URLSearchParams({ language: "pt-BR", ...parametros });
+  // O TMDB dá duas chaves e as duas servem; a longa vai no cabeçalho, fora do endereço.
+  const curta = /^[0-9a-f]{32}$/.test(chave);
+  if (curta) url.searchParams.set("api_key", chave);
+  const resposta = await fetch(url, curta ? {} : { headers: { Authorization: `Bearer ${chave}` } });
+  if (resposta.status === 401) throw new Aviso("O TMDB não aceitou a chave.");
+  if (!resposta.ok) throw new Error(`TMDB ${resposta.status}`);
+  return resposta.json();
+}
+
+const doTmdb = (f) => ({ tmdb: f.id, nome: f.title, ano: (f.release_date ?? "").slice(0, 4), poster: f.poster_path, sinopse: f.overview });
+const buscarFilmes = async (texto) => (await tmdb("search/movie", { query: texto, include_adult: "false" }))
+  .results.slice(0, 8).map(doTmdb);
+
+// Trailer em português quando existe; senão, em inglês.
+async function buscarTrailer(id) {
+  const videos = (await tmdb(`movie/${id}/videos`, { include_video_language: "pt,en" })).results
+    .filter((v) => v.site === "YouTube" && v.type === "Trailer");
+  return (videos.find((v) => v.iso_639_1 === "pt") ?? videos[0])?.key;
+}
+
+function campoChaveTmdb() {
+  const secao = criar("section", "amigos");
+  const form = criar("form", "campo");
+  const campo = criar("input");
+  campo.type = "password";
+  campo.required = true;
+  campo.autocomplete = "off";
+  campo.value = estado.rascunho.tmdb ?? "";
+  campo.placeholder = "Cole a chave do TMDB";
+  campo.dataset.chave = "campo-tmdb";
+  campo.setAttribute("aria-label", "Chave do TMDB");
+  campo.oninput = () => { estado.rascunho.tmdb = campo.value; };
+  form.append(campo, criar("button", "botao", estado.tmdb ? "Trocar chave" : "Salvar chave"));
+  form.onsubmit = (e) => { e.preventDefault(); acoes.salvarTmdb(campo.value.trim()); };
+  secao.append(criar("h2", "", "Busca de filmes"), criar("p", "nenhum", estado.tmdb
+    ? "✓ A busca está ativa. Só você vê este campo."
+    : "Cole aqui a chave do TMDB para ativar a busca de filmes nas listas. Só você vê este campo."), form);
+  return secao;
+}
+
 /* ---------- Criar e editar uma lista ---------- */
 
 const novoItem = (nome) => ({
   id: `i${Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join("")}`, nome,
 });
+const detalhes = new Set();      // trailers ainda sendo buscados
 
 function mostrarEditor() {
   const tela = $("#editor");
   const { nome: pagina, id } = rota();
   const chave = pagina === "nova" ? "nova" : id;
   document.title = pagina === "nova" ? "Criar lista" : "Editar lista";
+  const marca = `${chave}${estado.tmdb ? "+busca" : ""}`;
   const colecao = estado.colecoes[id];
   if (estado.faltaListas) { tela.replaceChildren(criar("h1", "", "Criar lista"), avisoRegras()); return; }
   if (pagina === "editar" && colecao?.dono !== estado.usuario.uid) {
@@ -218,7 +280,7 @@ function mostrarEditor() {
     return;
   }
   // Dados novos do Firebase não podem refazer o formulário enquanto a pessoa digita.
-  if (estado.editor?.chave === chave && tela.firstChild?.dataset?.editor === chave) return;
+  if (estado.editor?.chave === chave && tela.firstChild?.dataset?.editor === marca) return;
   if (estado.editor?.chave !== chave) {
     estado.editor = { chave, nome: colecao?.nome ?? "", descricao: colecao?.descricao ?? "", novos: "",
       itens: montarItens(colecao) };
@@ -226,7 +288,7 @@ function mostrarEditor() {
   const r = estado.editor;
 
   const form = criar("form", "editor");
-  form.dataset.editor = chave;
+  form.dataset.editor = marca;
   const rotular = (texto, campo, nomeCampo, limite, dica = "") => {
     const rotulo = criar("label", "rotulo", texto);
     campo.maxLength = limite;
@@ -271,7 +333,18 @@ function mostrarEditor() {
         novos.focus({ preventScroll: true });
       });
       remover.setAttribute("aria-label", `Remover ${item.nome}`);
-      li.append(criar("span", "ordem", n + 1), campo, mover("↑", n - 1, "Subir"), mover("↓", n + 1, "Descer"), remover);
+      let marcador = criar("span", "ordem", n + 1);
+      if (item.poster) {
+        marcador = criar("img", "mini");
+        marcador.src = capaTmdb(item.poster, "w92");
+        marcador.alt = "";
+      }
+      li.append(marcador, campo, mover("↑", n - 1, "Subir"), mover("↓", n + 1, "Descer"), remover);
+      if (estado.tmdb && !item.tmdb) {
+        const achar = acionar("mais-link", "Buscar pôster", () => busca.procurarPara(item));
+        achar.setAttribute("aria-label", `Buscar pôster de ${item.nome}`);
+        li.append(achar);
+      }
       return li;
     }));
     if (foco) ol.querySelector(`[data-mover="${foco}"]`)?.focus();
@@ -282,6 +355,7 @@ function mostrarEditor() {
     desenhar();
   };
 
+  const busca = criarBusca(r, desenhar);
   const adicionar = acionar("botao secundario", "Adicionar títulos", () => { juntar(); novos.focus(); });
   const salvar = criar("button", "botao", pagina === "nova" ? "Criar lista" : "Salvar lista");
   const cancelar = acionar("botao secundario", "Cancelar", () => {
@@ -293,32 +367,134 @@ function mostrarEditor() {
   form.append(criar("h1", "", pagina === "nova" ? "Criar lista" : "Editar lista"),
     rotular("Nome da lista", nome, "nome", 60, "Ex.: Terror para o fim de semana"),
     rotular("Descrição (opcional)", criar("textarea"), "descricao", 300),
-    titulo, ol, rotular("Novos títulos, um por linha", novos, "novos", 20000), adicionar, botoes);
+    ...(estado.tmdb ? [busca.caixa] : estado.admin
+      ? [elo("trailer", "Ativar a busca de filmes no seu perfil", "#perfil")] : []),
+    titulo, ol, rotular(estado.tmdb ? "Não achou na busca? Escreva os títulos, um por linha" : "Novos títulos, um por linha",
+      novos, "novos", 20000), adicionar, botoes);
   form.onsubmit = async (e) => {
     e.preventDefault();
     juntar();
-    const itens = r.itens.map((i) => ({ id: i.id, nome: i.nome.trim() })).filter((i) => i.nome);
+    salvar.disabled = true;
+    await Promise.race([Promise.allSettled([...detalhes]), new Promise((ok) => { setTimeout(ok, 4000); })]);
+    salvar.disabled = false;
+    const itens = r.itens.map(limparItem).filter((i) => i.nome);
     if (!r.nome.trim()) { avisar("Dê um nome para a lista."); nome.focus(); return; }
     if (!itens.length) { avisar("Adicione pelo menos um título."); novos.focus(); return; }
     if (itens.length > MAX_ITENS) { avisar(`Cada lista pode ter até ${MAX_ITENS} títulos. Esta tem ${itens.length}.`); return; }
     salvar.disabled = true;
-    await acoes.salvarLista(pagina === "nova" ? null : id, { nome: r.nome.trim(), descricao: r.descricao.trim(), itens });
-    salvar.disabled = false;
+    try {
+      await acoes.salvarLista(pagina === "nova" ? null : id, { nome: r.nome.trim(), descricao: r.descricao.trim(), itens });
+    } catch {
+      avisar("Não foi possível salvar a lista. Tente de novo.");
+    } finally {
+      salvar.disabled = false;
+    }
   };
   desenhar();
   tela.replaceChildren(form);
 }
 
 const montarItens = (colecao) => (colecao?.itens ?? []).filter((i) => i && ID_ITEM.test(i.id))
-  .map((i) => ({ id: i.id, nome: String(i.nome) }));
+  .map(limparItem);
+
+// Campo de busca do editor. Escolher um filme adiciona um título ou completa um que já está na lista.
+function criarBusca(r, desenhar) {
+  const caixa = criar("section", "busca");
+  const rotulo = criar("label", "rotulo", "Buscar filme");
+  const campo = criar("input");
+  campo.type = "search";
+  campo.placeholder = "Digite o nome do filme";
+  campo.autocomplete = "off";
+  rotulo.append(campo);
+  const estadoBusca = criar("p", "nenhum");
+  estadoBusca.setAttribute("role", "status");
+  const lista = criar("ul", "achados");
+  caixa.append(rotulo, estadoBusca, lista);
+  let alvo = null;
+  let vez = 0;
+  let espera;
+
+  const limpar = () => {
+    vez += 1;
+    clearTimeout(espera);
+    alvo = null;
+    campo.value = "";
+    estadoBusca.textContent = "";
+    lista.replaceChildren();
+  };
+  function escolher(f, botao) {
+    if (r.itens.some((i) => i.tmdb === f.tmdb)) { avisar(`${f.nome} já está na lista.`, true); return; }
+    if (!alvo && r.itens.length >= MAX_ITENS) { avisar(`Cada lista pode ter até ${MAX_ITENS} títulos.`); return; }
+    const item = alvo ?? novoItem(f.nome);
+    Object.assign(item, f);
+    if (!alvo) r.itens.push(item);
+    const detalhe = buscarTrailer(f.tmdb).then((trailer) => { if (trailer) item.trailer = trailer; }).catch(() => {})
+      .finally(() => detalhes.delete(detalhe));
+    detalhes.add(detalhe);
+    desenhar();
+    if (alvo) { limpar(); avisar(`${f.nome}: pôster adicionado`, true); return; }
+    avisar(`${f.nome} entrou na lista`, true);
+    botao.textContent = "✓ Na lista";
+    botao.disabled = true;
+    campo.focus({ preventScroll: true });
+  }
+  async function procurar() {
+    clearTimeout(espera);
+    const texto = campo.value.trim();
+    const minha = vez += 1;
+    if (texto.length < 2) { lista.replaceChildren(); estadoBusca.textContent = ""; return; }
+    estadoBusca.textContent = "Buscando…";
+    try {
+      const achados = await buscarFilmes(texto);
+      if (minha !== vez) return;
+      estadoBusca.textContent = !achados.length ? "Nenhum filme encontrado. Tente outro nome."
+        : alvo ? `Escolha o filme certo para ${alvo.nome}.` : "";
+      lista.replaceChildren(...achados.map((bruto) => {
+        const { id: _, ...f } = limparItem(bruto);
+        const li = criar("li");
+        const mini = f.poster ? criar("img", "mini") : criar("span", "mini");
+        if (f.poster) { mini.src = capaTmdb(f.poster, "w92"); mini.alt = ""; }
+        const texto2 = criar("div", "quem");
+        texto2.append(criar("strong", "", f.nome), criar("p", "", f.ano ?? "Sem data"));
+        const ja = r.itens.some((i) => i.tmdb === f.tmdb);
+        const botao = acionar("botao secundario", ja ? "✓ Na lista" : alvo ? "Usar este" : "Adicionar", () => escolher(f, botao));
+        botao.disabled = ja;
+        if (!ja) botao.setAttribute("aria-label", `${botao.textContent}: ${f.nome} ${f.ano ?? ""}`);
+        li.append(mini, texto2, botao);
+        return li;
+      }));
+    } catch (erro) {
+      if (minha !== vez) return;
+      lista.replaceChildren();
+      estadoBusca.textContent = erro instanceof Aviso ? `${erro.message} Avise o administrador.` : "Não foi possível buscar agora. Tente de novo.";
+    }
+  }
+  campo.oninput = () => {
+    if (!campo.value) alvo = null;
+    clearTimeout(espera);
+    espera = setTimeout(procurar, 350);
+  };
+  campo.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); procurar(); } };
+  return {
+    caixa,
+    procurarPara(item) {
+      limpar();
+      alvo = item;
+      campo.value = item.nome;
+      caixa.scrollIntoView({ block: "start" });
+      procurar();
+    },
+  };
+}
 
 /* ---------- Home ---------- */
 
 function capa(f) {
   const poster = criar("div", "poster");
-  const imagem = f.lista === PRINCIPAL && estado.posteres[f.numero];
+  const imagem = f.lista === PRINCIPAL ? estado.posteres[f.numero] : f.poster && capaTmdb(f.poster, "w342");
   if (imagem) {
     const img = criar("img");
+    img.loading = "lazy";
     img.src = imagem;
     img.alt = `Pôster de ${f.filme}`;
     poster.append(img);
@@ -502,7 +678,7 @@ function sinopse(f) {
 }
 
 function item(f) {
-  const li = criar("li", `filme ${f.status}${f.lista === PRINCIPAL ? "" : " simples"}`);
+  const li = criar("li", `filme ${f.status}${f.lista === PRINCIPAL || f.poster ? "" : " simples"}`);
 
   const info = criar("div", "info");
   const dados = criar("p", "dados");
@@ -513,10 +689,12 @@ function item(f) {
     const importancia = criar("span", "nivel", `Importância ${NIVEIS[f.nota].toLowerCase()}`);
     importancia.prepend(barra);
     dados.append(criar("span", "", `Filme ${f.ordem}`), criar("span", "", f.lancamento), importancia);
+  } else if (f.lancamento) {
+    dados.append(criar("span", "", f.lancamento));
   }
   info.append(criar("h3", "", f.filme));
   if (f.sinopse || f.motivo) info.append(sinopse(f));
-  if (f.nota) info.append(dados);
+  if (dados.children.length) info.append(dados);
   if (f.trailer) info.append(linkTrailer(f));
 
   li.append(capa(f), info);
@@ -1310,6 +1488,7 @@ function mostrarPerfil() {
     "Abra uma lista e toque em Favoritar para ela aparecer aqui."),
   secaoListas("Listas mais recentes", listas.slice(0, 3), "Nenhuma lista no seu perfil."), links);
   if (!estado.admin) return;
+  tela.append(campoChaveTmdb());
   const outros = Object.entries(estado.perfis).filter(([uid]) => uid !== estado.usuario.uid);
   tela.append(criar("h2", "", "Outros perfis"));
   if (outros.length) tela.append(...outros.map(([uid, p]) => cartaoPerfil(uid, p, false)));
@@ -1355,6 +1534,7 @@ function mostrarTela() {
   document.body.classList.toggle("dentro", dentro);
   $("#topo").hidden = !dentro;
   $("#porta").hidden = dentro;
+  $("#creditos").hidden = !dentro;
   for (const t of Object.keys(TELAS)) $(`#${t}`).hidden = !dentro || t !== tela;
   const ativo = estado.visita ? "comunidade" : MENU[tela] ?? tela;
   for (const el of document.querySelectorAll("[data-tela]")) {
@@ -1617,6 +1797,18 @@ async function iniciar() {
         : fs.onSnapshot(fs.doc(db, "listas", outro, "minhas", d.lista), (doc) => usar({ minhas: { [d.lista]: doc.data() } }), erro);
     }
 
+    async function salvarTmdb(chave) {
+      const foi = await gravar((async () => {
+        if (!/^[\w.-]{20,1000}$/.test(chave)) throw new Aviso("Isso não parece uma chave do TMDB. Copie de novo, sem espaços.");
+        await tmdb("authentication", {}, chave);
+        await fs.setDoc(fs.doc(db, "conteudo", "tmdb"), { chave });
+      })(), "Busca de filmes ativada", "Não foi possível salvar a chave.");
+      if (!foi || !atual()) return;
+      meu.tmdb = chave;
+      meu.rascunho.tmdb = "";
+      atualizar();
+    }
+
     let pararVisita = () => {};
     function visitar(uid) {
       if (uid === (meu.visita?.uid ?? null)) return;
@@ -1679,6 +1871,7 @@ async function iniciar() {
       salvarLista,
       acompanhar,
       renomearLista,
+      salvarTmdb,
       convidar,
       desafiar,
       aceitar,
@@ -1773,6 +1966,7 @@ async function iniciar() {
         else meu.faltaImportar = true;
       });
     }
+    extra(fs.getDoc(fs.doc(db, "conteudo", "tmdb")), (d) => { meu.tmdb = d.data()?.chave ?? null; });
     // Só o administrador consegue ler este endereço.
     extra(fs.getDoc(fs.doc(db, "admin", "painel")), () => {
       meu.admin = true;
