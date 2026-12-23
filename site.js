@@ -408,9 +408,19 @@ async function iniciar() {
       salvarFilme: (f, status, nota) => gravar(
         fs.setDoc(fs.doc(db, "filmes", String(f.numero)), { status, nota }),
         `${f.filme}: salvo`, `Não foi possível salvar ${f.filme}.`),
-      salvarFoto: (uid, foto) => gravar(
-        fs.updateDoc(fs.doc(db, "perfis", uid), { foto }),
-        foto ? "Foto salva" : "Foto removida", "Não foi possível salvar a foto."),
+      salvarFoto: (uid, foto) => {
+        if (meu.perfisNegados) {
+          avisar("Os perfis ainda não estão liberados nas regras do Firebase. Publique as regras novas e recarregue a página.");
+          return;
+        }
+        const ref = fs.doc(db, "perfis", uid);
+        // O próprio perfil pode ainda não existir: grava inteiro, o que cria ou atualiza.
+        const { nome, email } = meuPerfil();
+        gravar(uid === usuario.uid
+          ? fs.setDoc(ref, { nome: nome.slice(0, 60), email, foto })
+          : fs.updateDoc(ref, { foto }),
+        foto ? "Foto salva" : "Foto removida", "Não foi possível salvar a foto.");
+      },
     };
     avisar("Carregando…");
 
@@ -432,7 +442,7 @@ async function iniciar() {
         meu.perfis = {};
         docs.forEach((d) => { meu.perfis[d.id] = d.data(); });
         atualizar();
-      }, () => {}),
+      }, () => { meu.perfisNegados = true; }),
     );
     for (const parte of ["posteres-1", "posteres-2"]) {
       extra(fs.getDoc(fs.doc(db, "conteudo", parte)), (d) => {
