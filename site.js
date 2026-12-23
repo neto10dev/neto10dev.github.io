@@ -924,34 +924,34 @@ function mostrarDuelo() {
   rotulo.append(caixa, "Mostrar só os que têm nota dos dois");
   tela.append(rotulo);
 
-  const tabela = criar("table", "comparacao");
-  const cabecalho = criar("tr");
-  for (const texto of ["Título", "Você", nomeOutro]) {
-    const th = criar("th", "", texto);
-    th.scope = "col";
-    cabecalho.append(th);
-  }
-  const thead = criar("thead");
-  thead.append(cabecalho);
-  const tbody = criar("tbody");
-  const nota = (valor, status, outroValor) => {
-    const td = criar("td", valor != null && outroValor != null && valor > outroValor ? "maior" : "");
-    if (valor == null) { td.append(criar("span", "sem-nota", status === "visto" ? "Sem nota" : ROTULOS[status])); return td; }
-    const estrelas = criar("span", "estrelas");
-    estrelas.style.setProperty("--pct", `${valor * 20}%`);
-    estrelas.setAttribute("aria-hidden", "true");
-    td.append(criar("strong", "", formatar(valor)), estrelas);
-    return td;
+  // Cada linha é espelhada: pôster, nome e nota | nota, nome e pôster.
+  const visiveis = estado.soAmbos ? ambos : pares;
+  if (!visiveis.length) return;
+  const cabecalho = criar("div", "confronto nomes");
+  cabecalho.append(criar("strong", "", "Você"), criar("strong", "", nomeOutro));
+  const metade = (f, classe, quem, valor, status, outroValor) => {
+    const lado = criar("div", `metade ${classe}${valor != null && outroValor != null && valor > outroValor ? " maior" : ""}`);
+    const nota = criar("div", "nota-duelo");
+    if (valor == null) {
+      nota.append(criar("span", "sem-nota", status === "visto" ? "Sem nota" : status === "assistindo" ? "Assistindo" : ROTULOS[status]));
+    } else {
+      const estrelas = criar("span", "estrelas");
+      estrelas.style.setProperty("--pct", `${valor * 20}%`);
+      estrelas.setAttribute("aria-hidden", "true");
+      nota.append(criar("strong", "", formatar(valor)), estrelas);
+    }
+    nota.prepend(criar("span", "so-leitor", `${quem}: `));
+    lado.append(capa(f), criar("p", "nome-filme", f.filme), nota);
+    return lado;
   };
-  for (const p of estado.soAmbos ? ambos : pares) {
-    const tr = criar("tr");
-    const th = criar("th", "", p.f.filme);
-    th.scope = "row";
-    tr.append(th, nota(p.eu, p.f.status, p.outro), nota(p.outro, p.statusOutro, p.eu));
-    tbody.append(tr);
-  }
-  tabela.append(thead, tbody);
-  if (tbody.children.length) tela.append(tabela);
+  const linhas = criar("ol", "confrontos");
+  linhas.append(...visiveis.map((p) => {
+    const li = criar("li", "confronto");
+    li.append(metade(p.f, "eu", "Você", p.eu, p.f.status, p.outro),
+      metade(p.f, "outro", nomeOutro, p.outro, p.statusOutro, p.eu));
+    return li;
+  }));
+  tela.append(cabecalho, linhas);
 }
 
 /* ---------- Perfil ---------- */
