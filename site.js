@@ -88,6 +88,17 @@ function elo(classe, texto, href) {
   a.href = href;
   return a;
 }
+// Todo nome de pessoa leva ao perfil dela. Quem pediu acesso e ainda não entrou não tem perfil.
+function pessoa(uid, texto = nomeDe(uid)) {
+  if (uid === estado.usuario.uid) return elo("pessoa", texto, "#perfil");
+  return estado.perfis[uid] ? elo("pessoa", texto, `#amigo/${encodeURIComponent(uid)}`) : criar("span", "", texto);
+}
+// Junta textos e elementos num só elemento.
+function compor(tag, classe, ...partes) {
+  const el = criar(tag, classe);
+  el.append(...partes);
+  return el;
+}
 function acionar(classe, texto, aoClicar) {
   const botao = criar("button", classe, texto);
   botao.type = "button";
@@ -528,7 +539,7 @@ function mostrarHome() {
       .toLocaleString("pt-BR", { maximumFractionDigits: 1 })), " de nota média"]] : []),
     contar(listas.length, "lista", "listas"),
   ].map((partes) => { const el = criar("span"); el.append(...partes); return el; }));
-  tela.replaceChildren(criar("h1", "", `Olá, ${meuPerfil().nome}`), numeros);
+  tela.replaceChildren(compor("h1", "", "Olá, ", pessoa(estado.usuario.uid, meuPerfil().nome)), numeros);
 
   // O que está sendo assistido agora; senão, o próximo da lista mexida por último.
   const assistindo = todos.find((f) => f.status === "assistindo");
@@ -789,8 +800,8 @@ function mostrarLista() {
   $("#titulo").hidden = !principal;
   $("#rodape").textContent = lista.id === PRINCIPAL ? estado.pagina.rodape : "";
   $("#pendencia").hidden = !(principal && estado.admin && estado.faltaImportar);
-  $("#legenda").textContent =
-    `${visita ? `Notas de ${nomeDe(visita.uid)}` : "Suas notas"}: de 1 a 5 estrelas, com meia estrela`;
+  $("#legenda").replaceChildren(...(visita ? ["Notas de ", pessoa(visita.uid)] : ["Suas notas"]),
+    ": de 1 a 5 estrelas, com meia estrela");
 
   const cabeca = $("#cabeca");
   cabeca.replaceChildren();
@@ -802,7 +813,7 @@ function mostrarLista() {
     if (lista.situacao === "sumiu") cabeca.append(criar("p", "nenhum", "Este link de lista não é válido. Peça um link novo para a pessoa."));
   } else {
     if (lista.descricao) cabeca.append(criar("p", "", lista.descricao));
-    if (lista.dono) cabeca.append(criar("p", "nenhum", lista.dono === usuario.uid ? "Criada por você" : `Criada por ${nomeDe(lista.dono)}`));
+    if (lista.dono) cabeca.append(compor("p", "nenhum", "Criada por ", pessoa(lista.dono, lista.dono === usuario.uid ? "você" : undefined)));
     if (modo === "previa") cabeca.append(criar("p", "nenhum", "Adicione ao seu perfil para marcar o que já assistiu e dar as suas notas."));
     const botoes = criar("div", "acoes-foto");
     if (!faltaListas) {
@@ -900,7 +911,7 @@ function pendentes(lado) {
 
 function textoConvite(c) {
   const p = criar("p");
-  p.append(criar("strong", "", nomeDe(c.de)), ...(c.tipo === "lista"
+  p.append(compor("strong", "", pessoa(c.de)), ...(c.tipo === "lista"
     ? [" convidou você para a lista ", criar("strong", "", nomeLista(c.lista)), "."]
     : [" desafiou você para o duelo ", criar("strong", "", c.nome), ` na lista ${nomeLista(c.lista)}. Se aceitar, um vê as notas do outro nessa lista.`]));
   return p;
@@ -932,7 +943,7 @@ function mostrarConvites() {
       [avatar(estado.perfis[c.de]), quem([textoConvite(c)]), botoes(botoesConvite(c))]),
     secao("Enviados por você", pendentes("de"), "Nenhum convite esperando resposta.", (c) =>
       [avatar(estado.perfis[c.para]),
-        quem([criar("strong", "", nomeDe(c.para)), criar("p", "", c.tipo === "lista" ? `Lista ${nomeLista(c.lista)}` : `Duelo ${c.nome}, na lista ${nomeLista(c.lista)}`)]),
+        quem([compor("strong", "", pessoa(c.para)), criar("p", "", c.tipo === "lista" ? `Lista ${nomeLista(c.lista)}` : `Duelo ${c.nome}, na lista ${nomeLista(c.lista)}`)]),
         botoes([acionar("botao secundario", "Cancelar convite", () => acoes.apagarConvite(c, "Convite cancelado"))])]));
 }
 
@@ -1007,12 +1018,12 @@ function mostrarEnvio() {
 function linksDuelos(duelos) {
   const ul = criar("ul");
   ul.append(...duelos.map(([id, d]) => {
-    const li = criar("li");
-    const a = elo("lista-link duelo-link", undefined, `#duelo/${id}`);
-    const texto = criar("span", "quem");
-    texto.append(criar("strong", "", d.nome), criar("small", "", `Você e ${nomeDe(outroLado(d))} · ${nomeLista(d.lista)}`));
-    a.append(avatar(estado.perfis[outroLado(d)]), texto);
-    li.append(a);
+    const outro = outroLado(d);
+    const li = criar("li", "duelo-linha");
+    // O link do duelo cobre a linha toda; os nomes ficam por cima dele.
+    li.append(avatar(estado.perfis[outro]), compor("div", "quem",
+      compor("strong", "", elo("duelo-link", d.nome, `#duelo/${id}`)),
+      compor("small", "", pessoa(estado.usuario.uid, "Você"), " e ", pessoa(outro), ` · ${nomeLista(d.lista)}`)));
     return li;
   }));
   return ul;
@@ -1079,7 +1090,7 @@ function mostrarDuelo() {
   for (const [campo, uid, nome] of [["eu", estado.usuario.uid, "Você"], ["outro", outro, nomeOutro]]) {
     const [quantas, valor] = media(campo);
     const lado = criar("div", `lado ${campo}`);
-    lado.append(avatar(estado.perfis[uid] ?? { nome }), criar("strong", "nome-lado", nome), criar("strong", "media", valor),
+    lado.append(avatar(estado.perfis[uid] ?? { nome }), compor("strong", "nome-lado", pessoa(uid, nome)), criar("strong", "media", valor),
       criar("small", "", `média de ${quantas} ${quantas === 1 ? "nota" : "notas"}`));
     placar.append(lado);
   }
@@ -1106,7 +1117,7 @@ function mostrarDuelo() {
   const visiveis = estado.soAmbos ? ambos : pares;
   if (!visiveis.length) return;
   const cabecalho = criar("div", "confronto nomes");
-  cabecalho.append(criar("strong", "", "Você"), criar("strong", "", nomeOutro));
+  cabecalho.append(compor("strong", "", pessoa(estado.usuario.uid, "Você")), compor("strong", "", pessoa(outro)));
   const metade = (f, classe, quem, valor, status, outroValor) => {
     const lado = criar("div", `metade ${classe}${valor != null && outroValor != null && valor > outroValor ? " maior" : ""}`);
     const nota = criar("div", "nota-duelo");
@@ -1167,7 +1178,7 @@ async function prepararFoto(arquivo) {
 function cartaoPerfil(uid, perfil, meu) {
   const cartao = criar("section", "cartao");
   const dados = criar("div", "quem");
-  dados.append(criar(meu ? "h1" : "h3", "", perfil.nome), criar("p", "", (meu ? estado.usuario.email : estado.acessos[uid]?.email) ?? ""));
+  dados.append(compor(meu ? "h1" : "h3", "", meu ? perfil.nome : pessoa(uid)), criar("p", "", (meu ? estado.usuario.email : estado.acessos[uid]?.email) ?? ""));
   if (meu) dados.append(criar("p", "", `Seu ID de amigo: ${perfil.nome}`));
   if (meu && estado.admin) dados.append(criar("p", "papel", "Administrador"));
 
@@ -1243,7 +1254,7 @@ function formulario(chave, rotulo, descricao, valor, enviar) {
 
 function linhaAmigo(uid, acao) {
   const li = criar("li", "amigo");
-  li.append(avatar(estado.perfis[uid]), criar("strong", "", nomeDe(uid)), acao);
+  li.append(avatar(estado.perfis[uid]), compor("strong", "", pessoa(uid)), acao);
   return li;
 }
 
@@ -1253,16 +1264,32 @@ function linhaVisita(uid) {
   return linhaAmigo(uid, link);
 }
 
+// Perfil de outra pessoa: completo se ela me adicionou; senão, só nome e foto.
 function mostrarAmigo() {
-  const { visita } = estado;
-  const topo = criar("div", "visitado");
-  const texto = criar("div", "quem");
-  texto.append(criar("h1", "", `Listas de ${nomeDe(visita.uid)}`), elo("trailer", "← Lista de amigos", "#amigos"));
-  topo.append(avatar(estado.perfis[visita.uid], "grande"), texto);
-  const base = `#amigo/${encodeURIComponent(visita.uid)}/`;
-  const listas = listasDe(visita);
+  const { uid, negado } = estado.visita;
+  const perfil = estado.perfis[uid];
+  const nome = nomeDe(uid);
+  document.title = perfil ? nome : "Perfil";
+  const topo = compor("div", "visitado", avatar(perfil, "grande"),
+    compor("div", "quem", criar("h1", "", perfil ? nome : "Perfil não encontrado"), elo("trailer", "← Lista de amigos", "#amigos")));
+  $("#amigo").replaceChildren(topo);
+  if (!perfil) return;
+  if (negado) {
+    const dei = estado.dei.includes(uid);
+    const botoes = criar("div", "acoes-foto");
+    if (!dei) botoes.append(acionar("botao", "Adicionar como amigo", () => acoes.adicionarUid(uid)));
+    botoes.append(acionar(dei ? "botao" : "botao secundario", "Copiar meu link de amigo", async () => {
+      if (!await copiarTexto(meuLink())) prompt("Copie o seu link de amigo:", meuLink());
+    }));
+    $("#amigo").append(compor("section", "amigos", criar("h2", "", "Perfil fechado"), criar("p", "nenhum", dei
+      ? `${nome} já pode ver as suas listas, mas ainda não adicionou você. Envie o seu link para ver o perfil completo.`
+      : `As listas e notas aparecem aqui quando ${nome} adicionar você como amigo.`), botoes));
+    return;
+  }
+  const base = `#amigo/${encodeURIComponent(uid)}/`;
+  const listas = listasDe(estado.visita);
   const favoritas = listas.filter((l) => l.favorita);
-  $("#amigo").replaceChildren(topo, ...(favoritas.length ? [secaoListas("Favoritas", favoritas, "", base)] : []),
+  $("#amigo").append(...(favoritas.length ? [secaoListas("Listas favoritas", favoritas, "", base)] : []),
     secaoListas("Todas as listas", listas, "Nenhuma lista no perfil desta pessoa.", base));
 }
 
@@ -1276,7 +1303,7 @@ function lerLink(uid) {
   } else {
     const texto = criar("div", "quem");
     const jaTem = estado.dei.includes(uid);
-    texto.append(criar("h2", "", jaTem ? `${quem.nome} já é seu amigo` : `Adicionar ${quem.nome}?`),
+    texto.append(compor("h2", "", ...(jaTem ? [pessoa(uid), " já é seu amigo"] : ["Adicionar ", pessoa(uid), "?"])),
       criar("p", "", jaTem ? "Essa pessoa já pode ver as suas listas." : "Essa pessoa vai poder ver as suas listas e notas, sem mudar nada."));
     if (!jaTem) {
       const botao = criar("button", "botao", `Adicionar ${quem.nome}`);
@@ -1348,7 +1375,7 @@ function mostrarAmigos() {
       const recebi = estado.recebi.includes(uid);
       const li = criar("li", "amigo pedido");
       const quem = criar("div", "quem");
-      quem.append(criar("strong", "", nome), criar("p", "", dei && recebi ? "Um pode ver as listas do outro"
+      quem.append(compor("strong", "", pessoa(uid)), criar("p", "", dei && recebi ? "Um pode ver as listas do outro"
         : dei ? "Pode ver as suas listas" : "Você pode ver as listas desta pessoa"));
       const botoes = criar("div", "acoes-pedido");
       const por = encodeURIComponent(uid);
@@ -1414,7 +1441,7 @@ function mostrarChegada() {
   if (acessos.length && rota().nome !== "aprovacoes") {
     const [uid, { nome, email }] = acessos[0];
     const texto = criar("p");
-    texto.append(criar("strong", "", nome), ` (${email}) quer entrar no site. Aprovar?`);
+    texto.append(compor("strong", "", pessoa(uid, nome)), ` (${email}) quer entrar no site. Aprovar?`);
     faixas.push(faixa(texto, [botaoAcesso(uid, "aprovado", "Aprovar"), botaoAcesso(uid, "recusado", "Recusar", "botao secundario")],
       acessos.length, "#aprovacoes", "pedido", "pedidos"));
   }
@@ -1456,7 +1483,7 @@ function mostrarAprovacoes() {
         const li = criar("li", "amigo pedido");
         const quem = criar("div", "quem");
         const quando = pedido ? ` · pediu em ${pedido.toDate().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "";
-        quem.append(criar("strong", "", nome), criar("p", "", `${email}${quando}`));
+        quem.append(compor("strong", "", pessoa(uid, nome)), criar("p", "", `${email}${quando}`));
         const acoesPedido = criar("div", "acoes-pedido");
         acoesPedido.append(...botoes.map((b) => botaoAcesso(uid, ...b)));
         li.append(avatar({ nome, foto: estado.perfis[uid]?.foto ?? "" }), quem, acoesPedido);
@@ -1519,8 +1546,9 @@ const MENU = { listas: "listas", lista: "listas", editor: "listas", adicionar: "
   convites: "comunidade", envio: "comunidade", duelos: "comunidade", duelo: "comunidade" };
 
 function telaAtual() {
-  const { nome, sub } = rota();
-  if (nome === "amigo") return !estado.visita ? "amigos" : sub ? "lista" : "amigo";
+  const { nome, id, sub } = rota();
+  if (nome === "amigo" && id && id === estado.usuario?.uid) return "perfil";
+  if (nome === "amigo") return !estado.visita ? "amigos" : sub && !estado.visita.negado ? "lista" : "amigo";
   if (nome === "convidar" || nome === "desafiar") return "envio";
   if (nome === "nova" || nome === "editar") return "editor";
   if (nome === "aprovacoes" && !estado.admin) return "home";
@@ -1828,17 +1856,26 @@ async function iniciar() {
       };
       const partes = [
         fs.onSnapshot(fs.collection(db, "listas", uid, "filmes"), receber("edicoes"),
-          () => { if (atual() && meu.visita === visita) sairDaVisita(); }),
+          () => { if (atual() && meu.visita === visita) negarVisita(); }),
         fs.onSnapshot(fs.collection(db, "listas", uid, "minhas"), receber("minhas"), () => receber("minhas")(null)),
       ];
       pararVisita = () => partes.forEach((p) => p());
     }
 
-    function sairDaVisita() {
-      visitar(null);
-      location.hash = "#amigos";
+    // Sem amizade (ou se ela acabou), o perfil continua aberto, mas sem listas nem notas.
+    function negarVisita() {
+      pararVisita();
+      pararVisita = () => {};
+      meu.visita = { uid: meu.visita.uid, edicoes: {}, minhas: {}, negado: true };
+      avisar("");
       atualizar();
-      avisar("Você não tem acesso a essas listas. A pessoa precisa adicionar você.");
+    }
+    function conferirVisita() {
+      if (!meu.visita) return;
+      const { uid, negado } = meu.visita;
+      const posso = meu.recebi.includes(uid);
+      if (!posso && !negado) negarVisita();
+      if (posso && negado) { visitar(null); visitar(uid); }
     }
 
     // A lista antiga era compartilhada. O Firebase só a entrega à dona, que recebe uma cópia.
@@ -1943,8 +1980,8 @@ async function iniciar() {
       ...[["dei", "dono", "amigo"], ["recebi", "amigo", "dono"]].map(([onde, eu, outro]) =>
         fs.onSnapshot(fs.query(fs.collection(db, "amizades"), fs.where(eu, "==", usuario.uid)), (docs) => {
           meu[onde] = Object.values(porId(docs)).map((d) => d[outro]);
-          if (onde === "recebi" && meu.visita && !meu.recebi.includes(meu.visita.uid)) sairDaVisita();
-          else atualizar();
+          if (onde === "recebi") conferirVisita();
+          atualizar();
         }, () => {})),
     );
     // Convites e duelos vêm em duas buscas: os que enviei e os que recebi.
